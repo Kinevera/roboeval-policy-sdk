@@ -1,0 +1,8 @@
+[profile]
+name = "lerobot"
+display_name = "LeRobot"
+python = "3.11"
+frozen = false
+# image and [packages] pins land when the runtime-image CI freezes them.
+
+[packages]

@@ -1,0 +1,8 @@
+[profile]
+name = "pytorch-general"
+display_name = "General PyTorch"
+python = "3.11"
+frozen = false
+# image and [packages] pins land when the runtime-image CI freezes them.
+
+[packages]

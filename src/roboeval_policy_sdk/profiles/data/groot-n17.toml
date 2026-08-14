@@ -1,0 +1,8 @@
+[profile]
+name = "groot-n17"
+display_name = "GR00T N1.7"
+python = "3.11"
+frozen = false
+# image and [packages] pins land when the runtime-image CI freezes them.
+
+[packages]
