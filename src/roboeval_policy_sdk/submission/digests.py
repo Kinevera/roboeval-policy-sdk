@@ -15,4 +15,4 @@ def sha256_file(path: str | Path, chunk_size: int = 1 << 20) -> str:
 
 def write_sha256sums(root: Path, files: list[Path], out: Path) -> None:
     lines = [f"{sha256_file(f)}  {f.relative_to(root).as_posix()}\n" for f in sorted(files)]
-    out.write_text("".join(lines))
+    out.write_text("".join(lines), encoding="utf-8")

@@ -43,3 +43,18 @@ def test_unknown_top_level_key_rejected(tmp_path):
     p.write_text(VALID + "surprise: true\n")
     with pytest.raises(ParticipantVisibleError):
         load_manifest(p)
+
+
+def test_non_utf8_manifest_raises_readably(tmp_path):
+    """A manifest that is not UTF-8 is a participant mistake, not a raw decode crash."""
+    p = tmp_path / "submission.yaml"
+    p.write_text(VALID, encoding="utf-16")
+    with pytest.raises(ParticipantVisibleError):
+        load_manifest(p)
+
+
+def test_stray_non_utf8_byte_raises_readably(tmp_path):
+    p = tmp_path / "submission.yaml"
+    p.write_bytes(VALID.encode() + b"# caf\xe9\n")
+    with pytest.raises(ParticipantVisibleError):
+        load_manifest(p)

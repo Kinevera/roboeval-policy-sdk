@@ -36,6 +36,40 @@ def test_missing_class_is_bad_entrypoint(tmp_path):
     assert e.value.verdict is Verdict.BAD_ENTRYPOINT
 
 
+def test_absolute_entrypoint_rejected_without_executing_module(tmp_path):
+    """An absolute module name must not escape code_dir (pathlib '/' drops the left side)."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    marker = tmp_path / "executed.marker"
+    (outside / "evil.py").write_text(
+        "from pathlib import Path\n"
+        f"Path({str(marker)!r}).write_text('ran')\n"
+        "\n"
+        "class Evil:\n"
+        "    pass\n"
+    )
+    code_dir = tmp_path / "code"
+    code_dir.mkdir()
+    with pytest.raises(ContractViolation) as e:
+        load_entrypoint(code_dir, f"{outside / 'evil'}:Evil")
+    assert e.value.verdict is Verdict.BAD_ENTRYPOINT
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("entrypoint", [
+    "policy",                 # no class part
+    "policy:",                # empty class
+    ":Policy",                # empty module
+    "../policy:Policy",       # parent traversal
+    "policy:Policy\nx",       # trailing junk
+])
+def test_malformed_entrypoints_are_bad_entrypoint(tmp_path, entrypoint):
+    (tmp_path / "policy.py").write_text(POLICY_SRC)
+    with pytest.raises(ContractViolation) as e:
+        load_entrypoint(tmp_path, entrypoint)
+    assert e.value.verdict is Verdict.BAD_ENTRYPOINT
+
+
 def test_sha256_and_sums_file(tmp_path):
     f = tmp_path / "w.bin"
     f.write_bytes(b"abcd")

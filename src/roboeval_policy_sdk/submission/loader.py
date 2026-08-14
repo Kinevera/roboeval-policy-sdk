@@ -2,13 +2,22 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
 from roboeval_policy_sdk.errors import ContractViolation, Verdict
+from roboeval_policy_sdk.submission.schema import ENTRYPOINT_PATTERN
 
 
 def load_entrypoint(code_dir: str | Path, entrypoint: str):
+    # Re-check the manifest's entrypoint grammar here: this function is also reachable with a
+    # string that never went through the schema, and an absolute or dotted-escape module name
+    # would make the `code_dir / ...` join below resolve outside the bundle.
+    if not re.fullmatch(ENTRYPOINT_PATTERN, entrypoint):
+        raise ContractViolation(
+            Verdict.BAD_ENTRYPOINT,
+            f"entrypoint must look like 'module:Class', got {entrypoint!r}")
     code_dir = Path(code_dir)
     module_name, _, class_name = entrypoint.partition(":")
     module_file = code_dir / (module_name.replace(".", "/") + ".py")
