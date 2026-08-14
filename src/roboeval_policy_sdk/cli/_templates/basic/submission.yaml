@@ -1,0 +1,7 @@
+schema_version: 1
+policy_api: openarm-v1
+entrypoint: policy:Policy
+runtime_profile: pytorch-general
+resources: []
+metadata:
+  model_family: quickstarter-random
