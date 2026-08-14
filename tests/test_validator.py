@@ -32,6 +32,13 @@ def make_bundle(tmp_path: Path) -> Path:
     return bundle
 
 
+def repoint_manifest(bundle: Path, new_path: str) -> None:
+    """Re-declare the bundle's single resource at ``new_path``."""
+    manifest = (bundle / "submission.yaml").read_text()
+    (bundle / "submission.yaml").write_text(
+        manifest.replace("resources/model.safetensors", new_path, 1))
+
+
 def test_valid_bundle_has_no_blocking_issues(tmp_path):
     issues = validate_bundle(make_bundle(tmp_path))
     assert [i for i in issues if i.code != "unknown_profile"] == []
@@ -53,18 +60,14 @@ def test_missing_resource_reported(tmp_path):
 
 def test_traversal_path_reported(tmp_path):
     bundle = make_bundle(tmp_path)
-    manifest = (bundle / "submission.yaml").read_text()
-    (bundle / "submission.yaml").write_text(
-        manifest.replace("resources/model.safetensors", "../escape.bin", 1))
+    repoint_manifest(bundle, "../escape.bin")
     codes = {i.code for i in validate_bundle(bundle)}
     assert "unsafe_path" in codes
 
 
 def test_absolute_path_reported(tmp_path):
     bundle = make_bundle(tmp_path)
-    manifest = (bundle / "submission.yaml").read_text()
-    (bundle / "submission.yaml").write_text(
-        manifest.replace("resources/model.safetensors", "/etc/passwd", 1))
+    repoint_manifest(bundle, "/etc/passwd")
     codes = {i.code for i in validate_bundle(bundle)}
     assert "unsafe_path" in codes
 
@@ -82,6 +85,42 @@ def test_symlink_escaping_to_sibling_directory_reported(tmp_path):
     link.symlink_to(secret)
     codes = {i.code for i in validate_bundle(bundle)}
     assert "unsafe_path" in codes
+
+
+def test_code_tree_symlink_escaping_bundle_reported(tmp_path):
+    # Nothing in the manifest points at this file, so only the code walk can catch it.
+    bundle = make_bundle(tmp_path)
+    secret = tmp_path / "secret.txt"
+    secret.write_text("not the participant's to ship\n")
+    (bundle / "helper.py").symlink_to(secret)
+    codes = {i.code for i in validate_bundle(bundle)}
+    assert "unsafe_path" in codes
+
+
+def test_misplaced_resource_reported(tmp_path):
+    bundle = make_bundle(tmp_path)
+    (bundle / "weights").mkdir()
+    (bundle / "resources" / "model.safetensors").rename(bundle / "weights" / "model.bin")
+    repoint_manifest(bundle, "weights/model.bin")
+    codes = {i.code for i in validate_bundle(bundle)}
+    assert "misplaced_resource" in codes
+
+
+def test_undeclared_file_under_resources_reported(tmp_path):
+    bundle = make_bundle(tmp_path)
+    (bundle / "resources" / "stray.bin").write_bytes(b"undeclared")
+    codes = {i.code for i in validate_bundle(bundle)}
+    assert "undeclared_resource" in codes
+
+
+def test_nested_resources_dir_is_code_not_a_resource(tmp_path):
+    # Only a *top-level* resources/ holds declared resources; package data in a nested
+    # directory that happens to be named resources/ is ordinary code.
+    bundle = make_bundle(tmp_path)
+    (bundle / "mypkg" / "resources").mkdir(parents=True)
+    (bundle / "mypkg" / "resources" / "config.json").write_text("{}\n")
+    issues = validate_bundle(bundle)
+    assert [i for i in issues if i.code != "unknown_profile"] == []
 
 
 def test_broken_entrypoint_reported(tmp_path):
