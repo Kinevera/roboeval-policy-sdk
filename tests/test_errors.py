@@ -1,4 +1,3 @@
-import pytest
 from roboeval_policy_sdk import ContractViolation, ParticipantVisibleError, Verdict
 
 
