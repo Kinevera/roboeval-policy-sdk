@@ -34,6 +34,44 @@ def test_init_refuses_nonempty_directory(tmp_path):
     assert r.exit_code != 0
 
 
+def test_init_scaffolds_into_an_existing_empty_directory(tmp_path):
+    empty = tmp_path / "sub"
+    empty.mkdir()
+    r = CliRunner().invoke(cli, ["init", str(empty)])
+    assert r.exit_code == 0, r.output
+    assert (empty / "policy.py").is_file() and (empty / "resources").is_dir()
+
+
+def test_init_refuses_an_existing_file(tmp_path):
+    """A file where a bundle directory should go is a usage error, not a traceback."""
+    occupied = tmp_path / "policy.py"
+    occupied.write_text("occupied")
+    r = CliRunner().invoke(cli, ["init", str(occupied)])
+    assert r.exit_code == 2, r.output
+    assert "Traceback" not in r.output
+    assert isinstance(r.exception, SystemExit)
+
+
+def test_init_refuses_an_existing_file_spelled_with_a_trailing_slash(tmp_path):
+    """click's own stat fails with ENOTDIR here, so its file_okay check never runs."""
+    occupied = tmp_path / "policy.py"
+    occupied.write_text("occupied")
+    r = CliRunner().invoke(cli, ["init", f"{occupied}/"])
+    assert r.exit_code == 2, r.output
+    assert "Traceback" not in r.output
+    assert isinstance(r.exception, SystemExit)
+
+
+def test_init_refuses_a_path_below_an_existing_file(tmp_path):
+    """Path.exists() swallows ENOTDIR and returns False, so only mkdir finds this one."""
+    occupied = tmp_path / "policy.py"
+    occupied.write_text("occupied")
+    r = CliRunner().invoke(cli, ["init", str(occupied / "sub")])
+    assert r.exit_code == 2, r.output
+    assert "Traceback" not in r.output
+    assert isinstance(r.exception, SystemExit)
+
+
 def test_init_ignores_bytecode_caches_beside_the_template(tmp_path):
     """pip byte-compiles on install, so an installed template dir can hold a __pycache__/."""
     template = Path(str(ilr.files("roboeval_policy_sdk.cli").joinpath("_templates/basic")))

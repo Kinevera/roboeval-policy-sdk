@@ -24,21 +24,32 @@ def cli():
 
 
 @cli.command()
-@click.argument("directory", type=click.Path(path_type=Path))
+@click.argument("directory", type=click.Path(file_okay=False, path_type=Path))
 def init(directory: Path):
     """Scaffold a new submission bundle from the quickstarter template."""
-    if directory.exists() and any(directory.iterdir()):
+    # is_dir() rather than exists(): it is False — without raising — for a file, for a missing
+    # path, and for a path whose parent is a file (where exists() swallows ENOTDIR anyway).
+    # click's file_okay check cannot catch those last two: its own stat fails with ENOTDIR
+    # first, so the type check is skipped entirely.
+    if directory.is_dir() and any(directory.iterdir()):
         raise click.ClickException(f"{directory} exists and is not empty")
     template = ilr.files("roboeval_policy_sdk.cli").joinpath("_templates/basic")
-    directory.mkdir(parents=True, exist_ok=True)
-    for entry in template.iterdir():
-        # The template is a flat set of files. pip byte-compiles the package it installs, so
-        # an installed template directory also contains a __pycache__/ that no participant
-        # should receive — and that shutil.copyfile would choke on.
-        if not entry.is_file() or entry.name.endswith(".pyc"):
-            continue
-        shutil.copyfile(str(entry), directory / entry.name)
-    (directory / "resources").mkdir(exist_ok=True)
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        for entry in template.iterdir():
+            # The template is a flat set of files. pip byte-compiles the package it installs,
+            # so an installed template directory also contains a __pycache__/ that no
+            # participant should receive — and that shutil.copyfile would choke on.
+            if not entry.is_file() or entry.name.endswith(".pyc"):
+                continue
+            shutil.copyfile(str(entry), directory / entry.name)
+        (directory / "resources").mkdir(exist_ok=True)
+    except OSError as exc:
+        # A path colliding with a file, an unwritable parent: a tool error (exit 2), not the
+        # exit 1 the taxonomy reserves for validation issues and contract-test FAIL — which is
+        # also why this is not a click.ClickException.
+        click.echo(f"error: {exc}")
+        raise SystemExit(2) from exc
     click.echo(f"Scaffolded submission in {directory}")
 
 
