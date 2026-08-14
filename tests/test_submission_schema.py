@@ -1,0 +1,45 @@
+import pytest
+
+from roboeval_policy_sdk import ParticipantVisibleError
+from roboeval_policy_sdk.submission.schema import SubmissionManifest, load_manifest
+
+VALID = """\
+schema_version: 1
+policy_api: openarm-v1
+entrypoint: policy:Policy
+runtime_profile: pytorch-general
+resources:
+  - path: resources/model.safetensors
+    sha256: {h}
+    bytes: 4
+metadata:
+  model_family: test
+""".format(h="a" * 64)
+
+
+def test_valid_manifest_parses(tmp_path):
+    p = tmp_path / "submission.yaml"
+    p.write_text(VALID)
+    m = load_manifest(p)
+    assert isinstance(m, SubmissionManifest)
+    assert m.entrypoint == "policy:Policy" and m.resources[0].bytes == 4
+
+
+@pytest.mark.parametrize("mutation,fragment", [
+    ("schema_version: 1", "schema_version: 2"),          # unknown version
+    ("policy_api: openarm-v1", "policy_api: other-v9"),  # wrong api
+    ("entrypoint: policy:Policy", "entrypoint: policy"), # malformed entrypoint
+    ("sha256: " + "a" * 64, "sha256: zzz"),              # bad digest
+])
+def test_invalid_manifests_raise_readably(tmp_path, mutation, fragment):
+    p = tmp_path / "submission.yaml"
+    p.write_text(VALID.replace(mutation, fragment))
+    with pytest.raises(ParticipantVisibleError):
+        load_manifest(p)
+
+
+def test_unknown_top_level_key_rejected(tmp_path):
+    p = tmp_path / "submission.yaml"
+    p.write_text(VALID + "surprise: true\n")
+    with pytest.raises(ParticipantVisibleError):
+        load_manifest(p)
