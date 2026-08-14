@@ -11,7 +11,7 @@ The versioned participant contract: the `Policy` class shape plus the Canonical 
 _Avoid_: SDK package version, IPC protocol, RoboEval's internal plugin interface
 
 **Canonical Policy ABI**:
-The frozen observation/action contract of `openarm-v1`: images keyed `front`/`high_opposite`/`wrist_left`/`wrist_right` at 640×360 HWC RGB uint8, state `float32[16]` grouped (left arm ×7, left gripper, right arm ×7, right gripper) in radians, action `float32[16]` absolute joint targets.
+The frozen observation/action contract of `openarm-v1`: images keyed `front`/`high_opposite`/`wrist_left`/`wrist_right` at 640×360 (W×H) HWC RGB uint8 — arrays of shape (360, 640, 3), state `float32[16]` grouped (left arm ×7, left gripper, right arm ×7, right gripper) in radians, action `float32[16]` absolute joint targets.
 _Avoid_: raw simulator view, scene camera names, 18-wide interleaved state
 
 **Policy**:

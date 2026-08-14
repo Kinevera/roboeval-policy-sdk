@@ -13,7 +13,8 @@ carries the rules that must hold inside this repo.
   no evaluator internals, no secrets or tokens, no machine-specific absolute
   paths in tracked files.
 - `src/roboeval_policy_sdk/abi/openarm_v1.py` holds **frozen contract
-  values**. Constants there change only with a Policy API version decision
+  values**, and the `Verdict` taxonomy in `src/roboeval_policy_sdk/errors.py`
+  is frozen with it. Either changes only with a Policy API version decision
   recorded by the user — never as a drive-by edit, never to make a test
   pass.
 - Validators never coerce silently. Every contract failure raises
@@ -42,13 +43,22 @@ carries the rules that must hold inside this repo.
 
 ## Review protocol
 
-- Implementation and the **initial task review run on separate agents**; the
-  initial review verdicts spec compliance and code quality.
+- Reviews run through the **`audit-flow` skill**: an isolated read-only
+  primary reviewer plus independent verification, with findings human-gated
+  before any fix, commit, push, or PR. Reviewer agents never edit
+  application code; fixes happen in a separate pass scoped to accepted
+  findings only, and the audit receipt records reviewers, verdicts, and the
+  validation run.
+- Seat policy (current): implementers and initial reviews run on Opus;
+  adversarial finding-verification, fix re-reviews, and final whole-branch
+  reviews run on Fable. Implementation and the **initial task review run on
+  separate agents**; the initial review verdicts spec compliance and code
+  quality.
 - An initial review's Critical/Important findings are **never acted on
-  single-verified**: an independent **adversarial verification pass** (a
-  different agent, currently Fable 5 while initial seats run on Opus) tries
-  to refute each finding first. Only confirmed findings enter a fix round;
-  refuted findings are parked with the refutation recorded.
+  single-verified**: an independent **adversarial verification pass**
+  (secondary seat, refute-first) tries to refute each finding. Only
+  confirmed findings enter a fix round; refuted findings are parked with
+  the refutation recorded.
 - Every fix round ends with a **scoped re-review** (secondary seat) that
   verdicts each finding ADDRESSED/NOT ADDRESSED and checks the fix diff for
   new breakage.
