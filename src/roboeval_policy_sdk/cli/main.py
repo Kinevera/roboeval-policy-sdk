@@ -8,7 +8,7 @@ from pathlib import Path
 import click
 
 from roboeval_policy_sdk.contract.runner import run_contract_test
-from roboeval_policy_sdk.errors import ParticipantVisibleError
+from roboeval_policy_sdk.errors import ContractViolation, ParticipantVisibleError
 from roboeval_policy_sdk.fixtures.format import load_fixture
 from roboeval_policy_sdk.fixtures.synthetic import make_synthetic_fixture
 from roboeval_policy_sdk.injection import smart_call
@@ -32,7 +32,10 @@ def init(directory: Path):
     # click's file_okay check cannot catch those last two: its own stat fails with ENOTDIR
     # first, so the type check is skipped entirely.
     if directory.is_dir() and any(directory.iterdir()):
-        raise click.ClickException(f"{directory} exists and is not empty")
+        # Refusing to scaffold is a tool error (exit 2) like the OSError arm below, not the
+        # exit 1 the taxonomy reserves for validation issues and contract-test FAIL.
+        click.echo(f"error: {directory} exists and is not empty", err=True)
+        raise SystemExit(2)
     template = ilr.files("roboeval_policy_sdk.cli").joinpath("_templates/basic")
     try:
         directory.mkdir(parents=True, exist_ok=True)
@@ -48,7 +51,7 @@ def init(directory: Path):
         # A path colliding with a file, an unwritable parent: a tool error (exit 2), not the
         # exit 1 the taxonomy reserves for validation issues and contract-test FAIL — which is
         # also why this is not a click.ClickException.
-        click.echo(f"error: {exc}")
+        click.echo(f"error: {exc}", err=True)
         raise SystemExit(2) from exc
     click.echo(f"Scaffolded submission in {directory}")
 
@@ -57,9 +60,16 @@ def init(directory: Path):
 @click.argument("bundle", type=click.Path(exists=True, file_okay=False, path_type=Path))
 def validate(bundle: Path):
     """Validate bundle structure, manifest, digests, and entrypoint."""
-    issues = validate_bundle(bundle)
+    try:
+        issues = validate_bundle(bundle)
+    except OSError as exc:
+        # An unreadable file reaches sha256_file from here; an I/O fault is a tool error
+        # (exit 2), not a traceback for the participant to decode.
+        click.echo(f"error: {exc}", err=True)
+        raise SystemExit(2) from exc
+    # Findings go to stderr so a caller can read stdout on its own.
     for issue in issues:
-        click.echo(f"[{issue.code}] {issue.message}")
+        click.echo(f"[{issue.code}] {issue.message}", err=True)
     if issues:
         raise SystemExit(1)
     click.echo("OK: bundle is valid")
@@ -69,8 +79,8 @@ def validate(bundle: Path):
 @click.argument("bundle", type=click.Path(exists=True, file_okay=False, path_type=Path))
 @click.option("--fixture", "fixture_path", type=click.Path(exists=True, path_type=Path),
               default=None, help="Recorded fixture (.npz); default: synthetic")
-@click.option("--episodes", default=2, show_default=True)
-@click.option("--steps", default=5, show_default=True)
+@click.option("--episodes", default=2, show_default=True, type=click.IntRange(min=1))
+@click.option("--steps", default=5, show_default=True, type=click.IntRange(min=1))
 @click.option("--device", default="cpu", show_default=True)
 @click.option("--image", "image_mode", is_flag=True,
               help="Run inside the pinned runtime-profile image (parity mode)")
@@ -80,20 +90,31 @@ def test(bundle: Path, fixture_path, episodes, steps, device, image_mode):
         click.echo("--image parity mode requires the published runtime image for the "
                    "bundle's profile; images ship with the runtime-image release.")
         raise SystemExit(2)
-    # Everything inside this block is harness territory: a bad manifest, an unusable fixture,
-    # or an entrypoint that cannot be loaded is a tool error, not a policy verdict. Policy
-    # failures come back on the report below instead. Either way the participant reads a
-    # message, never a traceback.
+    # This block is harness territory with one exception: a bad manifest or an unusable
+    # fixture is a tool error (exit 2), while loading the entrypoint runs the participant's
+    # own code and so earns a verdict. Every other policy failure comes back on the report
+    # below. Either way the participant reads a message, never a traceback.
     try:
         manifest = load_manifest(bundle / "submission.yaml")
         fixture = (load_fixture(fixture_path) if fixture_path
                    else make_synthetic_fixture(n_episodes=episodes, n_steps=steps))
-        cls = load_entrypoint(bundle, manifest.entrypoint)
+        # The one participant-attributed step in this block: a policy.py that cannot be
+        # imported is the participant's FAIL (exit 1), reported with its verdict like any
+        # other. Only this call is wrapped — run_contract_test turns participant faults into
+        # report verdicts rather than raising, so a ContractViolation from anywhere else here
+        # is fixture or harness territory and belongs in the exit-2 arm below.
+        try:
+            cls = load_entrypoint(bundle, manifest.entrypoint)
+        except ContractViolation as exc:
+            click.echo(f"entrypoint: {exc.verdict.value}", err=True)
+            click.echo(f"  {exc}", err=True)
+            click.echo("FAIL")
+            raise SystemExit(1) from exc
         factory = lambda: smart_call(
             cls, {"resources_dir": str(bundle / "resources"), "device": device})
         report = run_contract_test(factory, fixture)
     except ParticipantVisibleError as exc:
-        click.echo(f"error: {exc}")
+        click.echo(f"error: {exc}", err=True)
         raise SystemExit(2) from exc
     pct = report.latency_percentiles()
     click.echo(f"load: {report.load_seconds:.2f}s | predict p50 {pct['p50']:.1f}ms "
@@ -120,16 +141,18 @@ def test(bundle: Path, fixture_path, episodes, steps, device, image_mode):
               show_default=True)
 def package_cmd(bundle: Path, out_dir: Path):
     """Build the immutable code artifact and SHA256SUMS."""
-    issues = validate_bundle(bundle)
-    blocking = [i for i in issues if i.code != "unknown_profile"]
-    if blocking:
-        for issue in blocking:
-            click.echo(f"[{issue.code}] {issue.message}")
-        raise SystemExit(1)
+    # OSError alongside ParticipantVisibleError: an unreadable resource reaches sha256_file
+    # through both calls below, and an I/O fault is a tool error (exit 2), not a traceback.
     try:
+        issues = validate_bundle(bundle)
+        blocking = [i for i in issues if i.code != "unknown_profile"]
+        if blocking:
+            for issue in blocking:
+                click.echo(f"[{issue.code}] {issue.message}", err=True)
+            raise SystemExit(1)
         result = package_bundle(bundle, out_dir)
-    except ParticipantVisibleError as exc:
-        click.echo(f"error: {exc}")
+    except (ParticipantVisibleError, OSError) as exc:
+        click.echo(f"error: {exc}", err=True)
         raise SystemExit(2) from exc
     click.echo(f"code.zip sha256: {result.code_sha256}")
     click.echo(f"wrote {result.code_zip} and {result.sha256sums}")

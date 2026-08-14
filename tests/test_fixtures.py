@@ -1,6 +1,8 @@
 import numpy as np
+import pytest
 
 from roboeval_policy_sdk.abi import openarm_v1 as abi
+from roboeval_policy_sdk.errors import ParticipantVisibleError
 from roboeval_policy_sdk.fixtures.format import load_fixture, save_fixture
 from roboeval_policy_sdk.fixtures.synthetic import make_synthetic_fixture
 
@@ -34,6 +36,40 @@ def test_save_load_roundtrip(tmp_path):
         assert np.array_equal(loaded.episodes[i].steps[1].state, fx.episodes[i].steps[1].state)
         assert np.array_equal(loaded.episodes[i].steps[1].images["wrist_left"],
                               fx.episodes[i].steps[1].images["wrist_left"])
+
+
+def _corrupt(tmp_path, kind: str):
+    import zipfile
+
+    path = tmp_path / f"{kind}.npz"
+    if kind == "garbage":
+        path.write_bytes(b"not an npz at all")
+    elif kind == "empty":
+        path.write_bytes(b"")
+    elif kind == "truncated":
+        save_fixture(make_synthetic_fixture(n_episodes=1, n_steps=1, seed=0), path)
+        raw = path.read_bytes()
+        path.write_bytes(raw[: len(raw) // 2])
+    elif kind == "zip_without_meta":
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr("junk.txt", "hi")
+    return path
+
+
+@pytest.mark.parametrize("kind", ["garbage", "empty", "truncated", "zip_without_meta"])
+def test_unreadable_fixture_is_a_typed_participant_error(tmp_path, kind):
+    """Every corruption shape reads as one message, never a numpy traceback."""
+    with pytest.raises(ParticipantVisibleError) as exc:
+        load_fixture(_corrupt(tmp_path, kind))
+    assert "unreadable fixture" in str(exc.value)
+
+
+def test_unreadable_fixture_never_advises_allow_pickle(tmp_path):
+    """numpy's fallback advice is to re-read the file as a pickle; fixtures are pickle-free."""
+    with pytest.raises(ParticipantVisibleError) as exc:
+        load_fixture(_corrupt(tmp_path, "garbage"))
+    assert "allow_pickle" not in str(exc.value)
+    assert "pickle" not in str(exc.value)
 
 
 def test_load_reads_each_stack_once_and_returns_unpinned_arrays(tmp_path, monkeypatch):

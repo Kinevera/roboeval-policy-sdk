@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from roboeval_policy_sdk.submission import validator as validator_module
 from roboeval_policy_sdk.submission.digests import sha256_file
 from roboeval_policy_sdk.submission.validator import validate_bundle
 
@@ -119,6 +120,21 @@ def test_nested_resources_dir_is_code_not_a_resource(tmp_path):
     bundle = make_bundle(tmp_path)
     (bundle / "mypkg" / "resources").mkdir(parents=True)
     (bundle / "mypkg" / "resources" / "config.json").write_text("{}\n")
+    issues = validate_bundle(bundle)
+    assert [i for i in issues if i.code != "unknown_profile"] == []
+
+
+def test_git_and_venv_trees_are_not_code(tmp_path, monkeypatch):
+    # Developing a bundle in place leaves a .git/ and often a .venv/ beside policy.py. Neither
+    # ships, so neither may raise an issue or eat the participant's code budget.
+    bundle = make_bundle(tmp_path)
+    (bundle / ".git" / "objects").mkdir(parents=True)
+    (bundle / ".git" / "objects" / "pack.bin").write_bytes(b"\x00" * 4096)
+    (bundle / ".venv" / "lib").mkdir(parents=True)
+    (bundle / ".venv" / "lib" / "vendored.so").write_bytes(b"\x00" * 4096)
+    # A cap that either tree alone would blow, but the real code (~500 bytes) will not.
+    monkeypatch.setattr(validator_module, "MAX_CODE_BYTES", 2048)
+
     issues = validate_bundle(bundle)
     assert [i for i in issues if i.code != "unknown_profile"] == []
 

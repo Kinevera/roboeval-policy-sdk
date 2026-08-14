@@ -1,6 +1,7 @@
 """Load the participant's entrypoint class from a code bundle."""
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import re
 import sys
@@ -33,7 +34,10 @@ def load_entrypoint(code_dir: str | Path, entrypoint: str):
         raise ContractViolation(
             Verdict.BAD_ENTRYPOINT, f"entrypoint module failed to import: {exc!r}") from exc
     finally:
-        sys.path.remove(str(code_dir))
+        # Participant code that rebuilds or clears sys.path leaves nothing to remove; the
+        # resulting ValueError would replace the BAD_ENTRYPOINT verdict being raised above.
+        with contextlib.suppress(ValueError):
+            sys.path.remove(str(code_dir))
     cls = getattr(module, class_name, None)
     if cls is None or not isinstance(cls, type):
         raise ContractViolation(

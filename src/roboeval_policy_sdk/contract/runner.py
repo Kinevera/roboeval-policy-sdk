@@ -50,7 +50,9 @@ def run_contract_test(policy_factory: Callable[[], object], fixture: Fixture,
         except Exception:  # noqa: BLE001 - constructing the policy is participant code
             report.load_seconds = time.perf_counter() - t0
             report.load_verdict = Verdict.POLICY_ERROR
-            report.load_error = traceback.format_exc(limit=8)
+            # Negative limit: keep the *innermost* frames. A positive limit keeps this
+            # module's own frames instead and cuts off where the policy actually failed.
+            report.load_error = traceback.format_exc(limit=-8)
             return report
         report.load_seconds = time.perf_counter() - t0
 
@@ -94,7 +96,7 @@ def _run_episode(policy, index: int, ep: EpisodeFixture, budgets: Budgets,
     except Exception:  # noqa: BLE001 - reset is participant code
         return EpisodeResult(index=index, seed=ep.seed, steps_completed=0,
                              verdict=Verdict.POLICY_ERROR,
-                             error=traceback.format_exc(limit=8), compute_seconds=0.0)
+                             error=traceback.format_exc(limit=-8), compute_seconds=0.0)
 
     for step_idx, obs in enumerate(ep.steps):
         # Outside the participant-attributed region on purpose: a defective observation
@@ -108,7 +110,7 @@ def _run_episode(policy, index: int, ep: EpisodeFixture, budgets: Budgets,
             verdict, error = exc.verdict, str(exc)
             break
         except Exception:  # noqa: BLE001 - any other predict failure is the policy's
-            verdict, error = Verdict.POLICY_ERROR, traceback.format_exc(limit=8)
+            verdict, error = Verdict.POLICY_ERROR, traceback.format_exc(limit=-8)
             break
         dt = time.perf_counter() - t
         latencies_ms.append(dt * 1000.0)

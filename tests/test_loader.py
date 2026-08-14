@@ -78,3 +78,20 @@ def test_sha256_and_sums_file(tmp_path):
     out = tmp_path / "SHA256SUMS"
     write_sha256sums(tmp_path, [f], out)
     assert out.read_text() == f"{digest}  w.bin\n"
+
+
+def test_sums_file_is_sorted_by_the_emitted_path_not_by_path_object(tmp_path):
+    """Path ordering is per-part ('a' < 'a-b') and has moved between 3.11 and 3.12; the
+    emitted file must be byte-identical everywhere, so it sorts the strings it writes."""
+    (tmp_path / "a-b").mkdir()
+    (tmp_path / "a").mkdir()
+    first = tmp_path / "a-b" / "z.txt"
+    first.write_bytes(b"1")
+    second = tmp_path / "a" / "b.txt"
+    second.write_bytes(b"2")
+    assert [p.name for p in sorted([first, second])] == ["b.txt", "z.txt"], "premise: they differ"
+
+    out = tmp_path / "SHA256SUMS"
+    write_sha256sums(tmp_path, [first, second], out)
+    names = [line.split("  ", 1)[1] for line in out.read_text().splitlines()]
+    assert names == ["a-b/z.txt", "a/b.txt"] == sorted(names)

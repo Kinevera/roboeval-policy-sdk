@@ -43,6 +43,13 @@ def test_validate_action_rejects(bad, verdict):
     assert e.value.verdict is verdict
 
 
+def test_validate_action_rejects_a_ragged_sequence_as_a_typed_verdict():
+    """A ragged list from predict() is the policy's fault, not a raw numpy ValueError."""
+    with pytest.raises(ContractViolation) as e:
+        abi.validate_action([[0.0, 0.0], [0.0]])
+    assert e.value.verdict is Verdict.WRONG_SHAPE
+
+
 def test_validate_action_joint_limits_when_provided():
     limits = np.stack([np.full(16, -1.0), np.full(16, 1.0)], axis=1).astype(np.float32)
     abi.validate_action(np.zeros(16, np.float32), joint_limits=limits)
@@ -65,6 +72,16 @@ def test_validate_observation_rejects_missing_camera():
     with pytest.raises(ContractViolation) as e:
         abi.validate_observation(obs)
     assert e.value.verdict is Verdict.MISSING_CAMERA
+
+
+def test_validate_observation_rejects_a_non_array_image():
+    """Reached before .shape: a list image would otherwise surface as an AttributeError."""
+    obs = _valid_obs()
+    obs.images["front"] = [[0, 0, 0]]
+    with pytest.raises(ContractViolation) as e:
+        abi.validate_observation(obs)
+    assert e.value.verdict is Verdict.BAD_OBSERVATION
+    assert "front" in str(e.value)
 
 
 @pytest.mark.parametrize("mutate,verdict", [

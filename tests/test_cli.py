@@ -2,9 +2,11 @@ import shutil
 from importlib import resources as ilr
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from roboeval_policy_sdk.cli.main import cli
+from tests.test_validator import make_bundle
 
 
 def test_init_then_validate_then_test_then_package(tmp_path):
@@ -29,9 +31,13 @@ def test_init_then_validate_then_test_then_package(tmp_path):
 
 
 def test_init_refuses_nonempty_directory(tmp_path):
+    """A tool error (exit 2): exit 1 is reserved for validation issues and contract FAIL."""
     (tmp_path / "x").write_text("occupied")
     r = CliRunner().invoke(cli, ["init", str(tmp_path)])
-    assert r.exit_code != 0
+    assert r.exit_code == 2, r.output
+    assert "Traceback" not in r.output
+    assert "error:" in r.stderr
+    assert isinstance(r.exception, SystemExit)
 
 
 def test_init_scaffolds_into_an_existing_empty_directory(tmp_path):
@@ -135,6 +141,85 @@ def test_test_reports_harness_fault_as_clean_tool_error(tmp_path):
 
     r = runner.invoke(cli, ["test", str(bundle), "--episodes", "1", "--steps", "1"])
     assert r.exit_code == 2, r.output
-    assert "error:" in r.output
+    assert "error:" in r.stderr
     assert "Traceback" not in r.output
     assert isinstance(r.exception, SystemExit)
+
+
+def test_test_reports_an_unreadable_fixture_as_a_tool_error(tmp_path):
+    """A corrupt .npz is the harness's problem (exit 2) and must not advise `allow_pickle`."""
+    runner = CliRunner()
+    bundle = tmp_path / "sub"
+    runner.invoke(cli, ["init", str(bundle)])
+    fixture = tmp_path / "broken.npz"
+    fixture.write_bytes(b"not an npz at all")
+
+    r = runner.invoke(cli, ["test", str(bundle), "--fixture", str(fixture)])
+    assert r.exit_code == 2, r.output
+    assert "error:" in r.stderr
+    assert "Traceback" not in r.output
+    assert "allow_pickle" not in r.output
+    assert isinstance(r.exception, SystemExit)
+
+
+def test_test_blames_the_participant_for_an_unloadable_entrypoint(tmp_path):
+    """A broken policy.py is a FAIL (exit 1) with a verdict — not the exit 2 of a tool fault."""
+    runner = CliRunner()
+    bundle = tmp_path / "sub"
+    runner.invoke(cli, ["init", str(bundle)])
+    (bundle / "policy.py").write_text("raise RuntimeError('boom at import')\n")
+
+    r = runner.invoke(cli, ["test", str(bundle), "--episodes", "1", "--steps", "1"])
+    assert r.exit_code == 1, r.output
+    assert "bad_entrypoint" in r.stderr
+    assert "boom at import" in r.stderr
+    assert "FAIL" in r.stdout
+    assert "Traceback" not in r.output
+
+
+@pytest.mark.parametrize("option", ["--episodes", "--steps"])
+def test_test_refuses_a_run_of_nothing(option, tmp_path):
+    """A run with no episodes (or no steps) tested nothing; it must not print PASS."""
+    runner = CliRunner()
+    bundle = tmp_path / "sub"
+    runner.invoke(cli, ["init", str(bundle)])
+    r = runner.invoke(cli, ["test", str(bundle), option, "0"])
+    assert r.exit_code == 2, r.output
+    assert "PASS" not in r.output
+
+
+def test_validate_reports_an_unreadable_file_as_a_tool_error(tmp_path, monkeypatch):
+    """An I/O fault reaching sha256_file is exit 2, not an OSError traceback."""
+    bundle = make_bundle(tmp_path)
+
+    def boom(*_args, **_kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("roboeval_policy_sdk.submission.validator.sha256_file", boom)
+    r = CliRunner().invoke(cli, ["validate", str(bundle)])
+    assert r.exit_code == 2, r.output
+    assert "error:" in r.stderr
+    assert "Traceback" not in r.output
+
+
+def test_package_reports_an_unreadable_file_as_a_tool_error(tmp_path, monkeypatch):
+    bundle = make_bundle(tmp_path)
+
+    def boom(*_args, **_kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("roboeval_policy_sdk.submission.packager.sha256_file", boom)
+    r = CliRunner().invoke(cli, ["package", str(bundle), "--out", str(tmp_path / "dist")])
+    assert r.exit_code == 2, r.output
+    assert "error:" in r.stderr
+    assert "Traceback" not in r.output
+
+
+def test_validate_findings_go_to_stderr_so_stdout_stays_pipeable(tmp_path):
+    bundle = tmp_path / "sub"
+    bundle.mkdir()
+    (bundle / "submission.yaml").write_text("nope: true\n")
+    r = CliRunner().invoke(cli, ["validate", str(bundle)])
+    assert r.exit_code == 1
+    assert "[manifest]" in r.stderr
+    assert r.stdout == ""

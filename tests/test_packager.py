@@ -46,6 +46,21 @@ def test_bytecode_caches_excluded_from_code_zip(tmp_path):
     assert not any("__pycache__" in n or n.endswith(".pyc") for n in names)
 
 
+def test_vcs_and_virtualenv_directories_excluded_from_code_zip(tmp_path):
+    """A bundle developed in place carries .git/ and .venv/; neither is the participant's code."""
+    bundle = make_bundle(tmp_path)
+    (bundle / ".git" / "objects").mkdir(parents=True)
+    (bundle / ".git" / "objects" / "pack.bin").write_bytes(b"\x00" * 64)
+    (bundle / ".git" / "config").write_text("[core]\n")
+    (bundle / ".venv" / "lib").mkdir(parents=True)
+    (bundle / ".venv" / "lib" / "vendored.py").write_text("x = 1\n")
+    (bundle / ".venv" / "pyvenv.cfg").write_text("home = /usr\n")
+
+    names = zipfile.ZipFile(package_bundle(bundle, tmp_path / "dist").code_zip).namelist()
+    assert "policy.py" in names
+    assert not any(n.startswith((".git/", ".venv/")) for n in names)
+
+
 def test_digest_unchanged_when_packaging_after_validation(tmp_path):
     # The real CLI order: validate (which imports the entrypoint, writing __pycache__ into the
     # bundle) and then package. Cached bytecode embeds source mtimes, so a packager that zipped

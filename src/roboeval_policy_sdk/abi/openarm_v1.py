@@ -40,7 +40,8 @@ def load_joint_limits() -> np.ndarray | None:
     path = resources.files("roboeval_policy_sdk.abi").joinpath(f"data/{_LIMITS_RESOURCE}")
     if not path.is_file():
         return None
-    limits = np.asarray(json.loads(path.read_text())["limits"], dtype=np.float32)
+    limits = np.asarray(
+        json.loads(path.read_text(encoding="utf-8"))["limits"], dtype=np.float32)
     if limits.shape != (ACTION_DIM, 2):
         raise ValueError(f"corrupt joint-limits file: shape {limits.shape}")
     return limits
@@ -48,7 +49,14 @@ def load_joint_limits() -> np.ndarray | None:
 
 def validate_action(action, joint_limits: np.ndarray | None = None) -> np.ndarray:
     """Validate one predicted action; return it cast to float32. No silent coercion."""
-    arr = np.asarray(action)
+    # Type-check first: np.asarray itself raises on a ragged sequence, and that raw numpy
+    # ValueError would escape the participant-attributed region as a harness fault.
+    try:
+        arr = np.asarray(action)
+    except (ValueError, TypeError) as exc:
+        raise ContractViolation(
+            Verdict.WRONG_SHAPE,
+            f"action is not a numeric array of shape ({ACTION_DIM},): {exc}") from exc
     if arr.shape != (ACTION_DIM,):
         raise ContractViolation(
             Verdict.WRONG_SHAPE, f"action must have shape ({ACTION_DIM},), got {arr.shape}")
@@ -80,6 +88,10 @@ def validate_observation(obs: Observation) -> None:
             Verdict.BAD_OBSERVATION, f"unexpected camera keys: {sorted(extra)}")
     for key in CAMERA_KEYS:
         img = obs.images[key]
+        # Before .shape: a list image would otherwise surface as a bare AttributeError.
+        if not isinstance(img, np.ndarray):
+            raise ContractViolation(
+                Verdict.BAD_OBSERVATION, f"image {key!r} is not an ndarray")
         if img.shape != IMAGE_SHAPE:
             raise ContractViolation(
                 Verdict.WRONG_SHAPE, f"image {key!r} must be {IMAGE_SHAPE}, got {img.shape}")

@@ -27,7 +27,7 @@ def _load_all() -> dict[str, Profile]:
     for entry in data_dir.iterdir():
         if not entry.name.endswith(".toml"):
             continue
-        doc = tomllib.loads(entry.read_text())
+        doc = tomllib.loads(entry.read_text(encoding="utf-8"))
         meta = doc["profile"]
         out[meta["name"]] = Profile(
             name=meta["name"], display_name=meta["display_name"],

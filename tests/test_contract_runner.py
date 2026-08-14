@@ -157,10 +157,24 @@ def test_malformed_fixture_propagates_out_and_never_reaches_the_policy():
 
 
 def test_non_array_fixture_image_also_propagates_out():
+    """Still a harness fault, but a typed one: a fixture defect never reads as a crash."""
     bad = make_synthetic_fixture(n_episodes=1, n_steps=1, seed=0)
     bad.episodes[0].steps[0].images["front"] = [[0, 0, 0]]
-    with pytest.raises(AttributeError):
+    with pytest.raises(ContractViolation) as exc:
         run_contract_test(lambda: GoodPolicy(), bad)
+    assert exc.value.verdict is Verdict.BAD_OBSERVATION
+
+
+def test_ragged_action_is_an_episode_verdict_not_a_propagating_error():
+    """np.asarray on a ragged list raises; that must not be misattributed to the harness."""
+    class Ragged(GoodPolicy):
+        def predict(self, observation):
+            return [[0.0, 0.0], [0.0]]
+
+    report = run_contract_test(lambda: Ragged(), FX)
+    assert report.episodes[0].verdict is Verdict.WRONG_SHAPE
+    assert report.episodes[0].steps_completed == 0
+    assert not report.passed
 
 
 def test_contract_violation_from_predict_is_a_typed_verdict_not_policy_error():
