@@ -2,11 +2,17 @@
 
 Mirrors the trusted evaluator's enforcement (same validators, same budget
 semantics) so local results predict scored-run behavior.
+
+Error attribution is two-tier and deliberate. Participant code — the factory,
+`reset`, `predict` — is wrapped so any exception becomes a typed verdict on the
+report. Everything else (fixture data, the validators, this module's own
+bookkeeping) is evaluator territory: a failure there propagates out of
+`run_contract_test` rather than being blamed on the policy.
 """
 from __future__ import annotations
 
 import contextlib
-import resource
+import sys
 import time
 import traceback
 from collections.abc import Callable
@@ -15,63 +21,116 @@ from roboeval_policy_sdk.abi.openarm_v1 import validate_action, validate_observa
 from roboeval_policy_sdk.contract.budgets import PROVISIONAL_BUDGETS, Budgets
 from roboeval_policy_sdk.contract.report import ContractReport, EpisodeResult
 from roboeval_policy_sdk.errors import ContractViolation, Verdict
-from roboeval_policy_sdk.fixtures.format import Fixture
+from roboeval_policy_sdk.fixtures.format import EpisodeFixture, Fixture
 from roboeval_policy_sdk.injection import smart_call
+
+try:
+    import resource
+except ImportError:  # pragma: no cover - Windows has no resource module
+    resource = None
+
+
+def _peak_rss_mb() -> float:
+    """Peak resident set size in MB, or 0.0 where the platform cannot report it."""
+    if resource is None:
+        return 0.0
+    ru_maxrss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    # ru_maxrss is kilobytes on Linux and bytes on macOS.
+    return ru_maxrss / (1048576.0 if sys.platform == "darwin" else 1024.0)
 
 
 def run_contract_test(policy_factory: Callable[[], object], fixture: Fixture,
                       budgets: Budgets = PROVISIONAL_BUDGETS) -> ContractReport:
-    t0 = time.perf_counter()
-    policy = policy_factory()
-    load_seconds = time.perf_counter() - t0
-    load_verdict = Verdict.LOAD_TIMEOUT if load_seconds > budgets.load_seconds else None
-    report = ContractReport(load_seconds=load_seconds, load_verdict=load_verdict)
-    if load_verdict is not None:
+    report = ContractReport(load_seconds=0.0, load_verdict=None)
+    policy = None
+    try:
+        t0 = time.perf_counter()
+        try:
+            policy = policy_factory()
+        except Exception:  # noqa: BLE001 - constructing the policy is participant code
+            report.load_seconds = time.perf_counter() - t0
+            report.load_verdict = Verdict.POLICY_ERROR
+            report.load_error = traceback.format_exc(limit=8)
+            return report
+        report.load_seconds = time.perf_counter() - t0
+
+        if report.load_seconds > budgets.load_seconds:
+            report.load_verdict = Verdict.LOAD_TIMEOUT
+            report.load_error = (f"policy load took {report.load_seconds:.1f}s, "
+                                 f"budget {budgets.load_seconds:.1f}s")
+            return report
+        if not callable(getattr(policy, "reset", None)):
+            report.load_verdict = Verdict.BAD_ENTRYPOINT
+            report.load_error = "policy has no callable reset(); the Policy API requires reset()"
+            return report
+
+        for i, ep in enumerate(fixture.episodes):
+            report.episodes.append(_run_episode(policy, i, ep, budgets, report.latencies_ms))
         return report
+    finally:
+        # Teardown belongs on every exit path: load timeout, bad entrypoint, a fixture
+        # fault propagating out, or a clean run.
+        if policy is not None:
+            close = getattr(policy, "close", None)
+            if callable(close):
+                with contextlib.suppress(Exception):
+                    close()
+        report.peak_rss_mb = _peak_rss_mb()
 
-    for i, ep in enumerate(fixture.episodes):
+
+def _run_episode(policy, index: int, ep: EpisodeFixture, budgets: Budgets,
+                 latencies_ms: list[float]) -> EpisodeResult:
+    compute = 0.0
+    steps_done = 0
+    verdict: Verdict | None = None
+    error: str | None = None
+
+    # A reset that fails ends the episode before any step runs.
+    try:
         smart_call(policy.reset, {"seed": ep.seed})
-        compute = 0.0
-        steps_done = 0
-        verdict: Verdict | None = None
-        error: str | None = None
-        for step_idx, obs in enumerate(ep.steps):
-            try:
-                validate_observation(obs)
-                t = time.perf_counter()
-                action = policy.predict(obs)
-                dt = time.perf_counter() - t
-                report.latencies_ms.append(dt * 1000.0)
-                compute += dt
-                deadline = (budgets.first_predict_seconds if step_idx == 0
-                            else budgets.predict_seconds)
-                if dt > deadline:
-                    raise ContractViolation(
-                        Verdict.DEADLINE,
-                        f"predict took {dt:.3f}s, deadline {deadline:.3f}s (step {step_idx})")
-                if compute > budgets.episode_compute_seconds:
-                    raise ContractViolation(
-                        Verdict.BUDGET_EXCEEDED,
-                        f"episode compute {compute:.1f}s exceeds "
-                        f"{budgets.episode_compute_seconds:.1f}s")
-                validate_action(action)
-                steps_done += 1
-            except ContractViolation as exc:
-                verdict, error = exc.verdict, str(exc)
-                break
-            # Deliberately blind: any participant exception is theirs, and it ends the
-            # episode as POLICY_ERROR with a traceback rather than crashing the run.
-            except Exception:  # noqa: BLE001
-                verdict = Verdict.POLICY_ERROR
-                error = traceback.format_exc(limit=8)
-                break
-        report.episodes.append(EpisodeResult(
-            index=i, seed=ep.seed, steps_completed=steps_done,
-            verdict=verdict, error=error, compute_seconds=compute))
+    except ContractViolation as exc:
+        return EpisodeResult(index=index, seed=ep.seed, steps_completed=0,
+                             verdict=exc.verdict, error=str(exc), compute_seconds=0.0)
+    except Exception:  # noqa: BLE001 - reset is participant code
+        return EpisodeResult(index=index, seed=ep.seed, steps_completed=0,
+                             verdict=Verdict.POLICY_ERROR,
+                             error=traceback.format_exc(limit=8), compute_seconds=0.0)
 
-    close = getattr(policy, "close", None)
-    if callable(close):
-        with contextlib.suppress(Exception):
-            close()
-    report.peak_rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
-    return report
+    for step_idx, obs in enumerate(ep.steps):
+        # Outside the participant-attributed region on purpose: a defective observation
+        # is a fixture or harness fault and must not be scored against the policy.
+        validate_observation(obs)
+
+        t = time.perf_counter()
+        try:
+            action = policy.predict(obs)
+        except ContractViolation as exc:
+            verdict, error = exc.verdict, str(exc)
+            break
+        except Exception:  # noqa: BLE001 - any other predict failure is the policy's
+            verdict, error = Verdict.POLICY_ERROR, traceback.format_exc(limit=8)
+            break
+        dt = time.perf_counter() - t
+        latencies_ms.append(dt * 1000.0)
+        compute += dt
+
+        deadline = (budgets.first_predict_seconds if step_idx == 0
+                    else budgets.predict_seconds)
+        if dt > deadline:
+            verdict = Verdict.DEADLINE
+            error = f"predict took {dt:.3f}s, deadline {deadline:.3f}s (step {step_idx})"
+            break
+        if compute > budgets.episode_compute_seconds:
+            verdict = Verdict.BUDGET_EXCEEDED
+            error = (f"episode compute {compute:.1f}s exceeds "
+                     f"{budgets.episode_compute_seconds:.1f}s")
+            break
+        try:
+            validate_action(action)
+        except ContractViolation as exc:
+            verdict, error = exc.verdict, str(exc)
+            break
+        steps_done += 1
+
+    return EpisodeResult(index=index, seed=ep.seed, steps_completed=steps_done,
+                         verdict=verdict, error=error, compute_seconds=compute)

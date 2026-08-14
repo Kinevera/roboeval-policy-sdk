@@ -22,6 +22,9 @@ class EpisodeResult:
 class ContractReport:
     load_seconds: float
     load_verdict: Verdict | None
+    # Why load failed, when it did: a traceback for a raising factory, a message for a
+    # load timeout or a policy that does not satisfy the entrypoint contract.
+    load_error: str | None = None
     episodes: list[EpisodeResult] = field(default_factory=list)
     latencies_ms: list[float] = field(default_factory=list)
     peak_rss_mb: float = 0.0
