@@ -43,10 +43,15 @@ def load_fixture(path: str | Path) -> Fixture:
         meta = json.loads(str(data["meta"][()]))
         episodes = []
         for i, ep_meta in enumerate(meta["episodes"]):
+            # Read each stored stack exactly once: NpzFile does not cache, so indexing it
+            # per step would re-decompress the whole (T, ...) stack every step. The slices
+            # are copied so no returned frame is a view pinning a full stack in memory.
+            stacks = {cam: data[f"ep{i}_{cam}"] for cam in CAMERA_KEYS}
+            states = data[f"ep{i}_state"]
             steps = [
                 Observation(
-                    images={cam: data[f"ep{i}_{cam}"][t] for cam in CAMERA_KEYS},
-                    state=data[f"ep{i}_state"][t],
+                    images={cam: stacks[cam][t].copy() for cam in CAMERA_KEYS},
+                    state=states[t].copy(),
                     language=ep_meta["language"],
                 )
                 for t in range(ep_meta["n_steps"])

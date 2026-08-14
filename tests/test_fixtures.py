@@ -22,13 +22,50 @@ def test_synthetic_fixture_deterministic():
 
 
 def test_save_load_roundtrip(tmp_path):
-    fx = make_synthetic_fixture(n_episodes=1, n_steps=2, seed=1)
+    fx = make_synthetic_fixture(n_episodes=2, n_steps=2, seed=1)
     path = tmp_path / "fx.npz"
     save_fixture(fx, path)
     loaded = load_fixture(path)
     assert loaded.name == fx.name and loaded.policy_api == fx.policy_api
-    assert loaded.episodes[0].seed == fx.episodes[0].seed
-    assert loaded.episodes[0].language == fx.episodes[0].language
-    assert np.array_equal(loaded.episodes[0].steps[1].state, fx.episodes[0].steps[1].state)
-    assert np.array_equal(loaded.episodes[0].steps[1].images["wrist_left"],
-                          fx.episodes[0].steps[1].images["wrist_left"])
+    assert len(loaded.episodes) == len(fx.episodes) == 2
+    for i in range(2):
+        assert loaded.episodes[i].seed == fx.episodes[i].seed
+        assert loaded.episodes[i].language == fx.episodes[i].language
+        assert np.array_equal(loaded.episodes[i].steps[1].state, fx.episodes[i].steps[1].state)
+        assert np.array_equal(loaded.episodes[i].steps[1].images["wrist_left"],
+                              fx.episodes[i].steps[1].images["wrist_left"])
+
+
+def test_load_reads_each_stack_once_and_returns_unpinned_arrays(tmp_path, monkeypatch):
+    fx = make_synthetic_fixture(n_episodes=1, n_steps=4, seed=2)
+    path = tmp_path / "fx.npz"
+    save_fixture(fx, path)
+
+    reads: dict[str, int] = {}
+    real_load = np.load
+
+    class _CountingNpz:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *exc):
+            return self._inner.__exit__(*exc)
+
+        def __getitem__(self, key):
+            reads[key] = reads.get(key, 0) + 1
+            return self._inner[key]
+
+    monkeypatch.setattr(np, "load", lambda *a, **kw: _CountingNpz(real_load(*a, **kw)))
+    loaded = load_fixture(path)
+    monkeypatch.undo()
+
+    # Each stored array is decompressed exactly once, not once per step.
+    assert max(reads.values()) == 1, reads
+    # No returned array is a view pinning a whole (T, ...) stack.
+    for obs in loaded.episodes[0].steps:
+        assert obs.state.base is None
+        assert all(img.base is None for img in obs.images.values())
