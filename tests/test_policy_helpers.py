@@ -41,6 +41,50 @@ def test_bad_chunk_shape_raises_wrong_shape():
     assert e.value.verdict is Verdict.WRONG_SHAPE
 
 
+def test_empty_chunk_raises_wrong_shape():
+    class Empty(ChunkedPolicy):
+        def predict_chunk(self, observation):
+            return np.zeros((0, 16), dtype=np.float32)
+    p = Empty()
+    p.reset()
+    with pytest.raises(ContractViolation) as e:
+        p.predict(None)
+    assert e.value.verdict is Verdict.WRONG_SHAPE
+
+
+def test_int_dtype_chunk_raises_wrong_dtype():
+    class IntChunker(ChunkedPolicy):
+        def predict_chunk(self, observation):
+            return np.zeros((2, 16), dtype=np.int64)
+    p = IntChunker()
+    p.reset()
+    with pytest.raises(ContractViolation) as e:
+        p.predict(None)
+    assert e.value.verdict is Verdict.WRONG_DTYPE
+
+
+def test_queued_actions_are_copies_of_a_reused_chunk_buffer():
+    class BufferReuser(ChunkedPolicy):
+        def __init__(self):
+            self.buf = np.ones((2, 16), dtype=np.float32)
+
+        def predict_chunk(self, observation):
+            return self.buf
+
+    p = BufferReuser()
+    p.reset()
+    first = p.predict(None)
+    p.buf[:] = 9.0  # the model overwriting its own buffer must not rewrite queued actions
+    assert first[0] == 1.0
+    assert p.predict(None)[0] == 1.0
+
+
+def test_predict_without_reset_uses_lazy_queue():
+    p = TwoStepChunker()
+    assert p.predict(None)[0] == 1.0
+    assert p.calls == 1
+
+
 def test_seed_everything_makes_numpy_reproducible():
     seed_everything(123)
     a = np.random.rand(3)
