@@ -1,0 +1,55 @@
+"""On-disk fixture format: one compressed .npz per fixture, no pickle."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from roboeval_policy_sdk.abi.openarm_v1 import CAMERA_KEYS
+from roboeval_policy_sdk.observation import Observation
+
+
+@dataclass
+class EpisodeFixture:
+    seed: int | None
+    language: str
+    steps: list[Observation]
+
+
+@dataclass
+class Fixture:
+    name: str
+    policy_api: str
+    episodes: list[EpisodeFixture]
+
+
+def save_fixture(fixture: Fixture, path: str | Path) -> None:
+    arrays: dict[str, np.ndarray] = {}
+    meta = {"name": fixture.name, "policy_api": fixture.policy_api, "episodes": []}
+    for i, ep in enumerate(fixture.episodes):
+        meta["episodes"].append(
+            {"seed": ep.seed, "language": ep.language, "n_steps": len(ep.steps)})
+        for cam in CAMERA_KEYS:
+            arrays[f"ep{i}_{cam}"] = np.stack([o.images[cam] for o in ep.steps])
+        arrays[f"ep{i}_state"] = np.stack([o.state for o in ep.steps])
+    arrays["meta"] = np.array(json.dumps(meta))
+    np.savez_compressed(path, **arrays)
+
+
+def load_fixture(path: str | Path) -> Fixture:
+    with np.load(path, allow_pickle=False) as data:
+        meta = json.loads(str(data["meta"][()]))
+        episodes = []
+        for i, ep_meta in enumerate(meta["episodes"]):
+            steps = [
+                Observation(
+                    images={cam: data[f"ep{i}_{cam}"][t] for cam in CAMERA_KEYS},
+                    state=data[f"ep{i}_state"][t],
+                    language=ep_meta["language"],
+                )
+                for t in range(ep_meta["n_steps"])
+            ]
+            episodes.append(EpisodeFixture(ep_meta["seed"], ep_meta["language"], steps))
+    return Fixture(meta["name"], meta["policy_api"], episodes)
