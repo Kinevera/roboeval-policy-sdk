@@ -1,4 +1,5 @@
-"""Runtime-profile registry (ADR-0005). Pins/images freeze via the image-CI plan."""
+"""Runtime-profile registry (RoboEval monorepo ADR-0005). Pins/images freeze via the image-CI
+plan."""
 from __future__ import annotations
 
 import sys

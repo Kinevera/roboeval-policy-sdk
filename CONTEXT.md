@@ -7,7 +7,7 @@ from the participant's side of the trust boundary.
 ## Language
 
 **Policy API**:
-The versioned participant contract: the `Policy` class shape plus the Canonical Policy ABI, versioned per embodiment (first: `openarm-v1`), independent of this package's semver.
+The versioned participant contract: the policy object shape (`reset`/`predict`/`close`) plus the Canonical Policy ABI, versioned per embodiment (first: `openarm-v1`), independent of this package's semver.
 _Avoid_: SDK package version, IPC protocol, RoboEval's internal plugin interface
 
 **Canonical Policy ABI**:
@@ -15,15 +15,19 @@ The frozen observation/action contract of `openarm-v1`: images keyed `front`/`hi
 _Avoid_: raw simulator view, scene camera names, 18-wide interleaved state
 
 **Policy**:
-The participant-authored class (`entrypoint: policy:Policy`) with named-injected `__init__(resources_dir, device)`, per-episode `reset()`, single-action `predict(observation)`, and optional idempotent `close()`.
-_Avoid_: pickled policy object, RoboEval PolicyPlugin
+The participant-authored object (`entrypoint: policy:Policy`) with named-injected construction (`resources_dir`, `device`, `budgets`), per-episode `reset()`, single-action `predict(observation)`, and optional idempotent `close()`; subclassing the SDK's optional `Policy` base buys IDE and type-checker support, never required — duck typing is the contract.
+_Avoid_: pickled policy object, RoboEval PolicyPlugin, mandatory SDK base class
 
 **ChunkedPolicy**:
 The optional SDK base class that manages the per-step action queue for chunk-emitting models; subclasses implement `predict_chunk()`.
 _Avoid_: mandatory base class, evaluator-side replanning
 
+**Factory entrypoint**:
+The callable named by `module:name` in `submission.yaml` that returns the policy — a factory function is as valid an entrypoint as a class, and both are called with `resources_dir`, `device`, and `budgets` injected by name (`model_directory_path` and `budget` are accepted spellings of `resources_dir` and `budgets`).
+_Avoid_: scanning the module for a policy, a manifest flag for factory vs class
+
 **Named injection**:
-Binding harness-provided values to policy parameters by name (`smart_call`), so new harness parameters never break existing policies.
+Binding harness-provided values to policy parameters by name (`smart_call`), so new harness parameters never break existing policies; a declared parameter the SDK does not know keeps its default, or receives `None` when it has none.
 _Avoid_: positional calling convention, typed dispatch
 
 **Verdict**:
@@ -60,6 +64,7 @@ _Avoid_: raw internal traceback, sanitized-into-uselessness error
 - The **Contract Test** and the trusted evaluator enforce the same **Canonical Policy ABI**, **Budgets**, and **Verdicts** — local results predict scored-run behavior.
 - A **Submission Bundle** declares exactly one **Runtime Profile**; unchanged weight artifacts are referenced by digest across code revisions.
 - A **Verdict** ends the episode it occurs in; remaining episodes still run.
+- A **Policy** may be produced by a **Factory entrypoint** or by instantiating a class; both receive the same named-injected values, including **Budgets**.
 
 ## Example dialogue
 
@@ -69,3 +74,4 @@ _Avoid_: raw internal traceback, sanitized-into-uselessness error
 ## Flagged ambiguities
 
 - "SDK version" vs "Policy API version": the package semver moves freely; `openarm-v1` is frozen. A submission pins `policy_api`, not the package version.
+- "ADR-000N" now names two sequences: this repo's `docs/adr/` (SDK-owned decisions, from 0001) and the RoboEval monorepo's (founding Policy API decisions 0002–0005; mirroring them here is deferred) — resolved: a bare ADR-000N means this repo; monorepo records are cited as "RoboEval monorepo ADR-000N".

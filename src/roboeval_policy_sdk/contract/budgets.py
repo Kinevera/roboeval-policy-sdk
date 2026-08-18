@@ -1,4 +1,5 @@
-"""Policy compute budgets (ADR-0004). PROVISIONAL until the baseline benchmark."""
+"""Policy compute budgets (RoboEval monorepo ADR-0004). PROVISIONAL until the baseline
+benchmark."""
 from __future__ import annotations
 
 from dataclasses import dataclass

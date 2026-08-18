@@ -70,8 +70,10 @@ carries the rules that must hold inside this repo.
 - Do not silently decide contract, ABI, packaging, versioning, or
   publication questions. Ask the user one question at a time with a
   recommended answer; record confirmed decisions in `CONTEXT.md` here and,
-  for hard-to-reverse trade-offs, an ADR (`docs/adr/`, created lazily —
-  today the governing ADRs live in the RoboEval monorepo).
+  for hard-to-reverse trade-offs, an ADR. SDK-owned contract decisions get
+  their ADR in this repo's `docs/adr/`, its own sequence from 0001; the
+  founding Policy API decisions (RoboEval monorepo ADRs 0002–0005) still
+  live in the monorepo until they are mirrored here (deferred).
 - Provisional values (budget numbers, unfrozen profile pins, absent joint
   limits) are labeled provisional in code comments. Freezing them is a
   user-gated decision, not an implementation detail.
