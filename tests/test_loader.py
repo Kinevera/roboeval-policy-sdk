@@ -1,8 +1,13 @@
 import pytest
 
 from roboeval_policy_sdk import ContractViolation, Verdict
+from roboeval_policy_sdk.contract.budgets import PROVISIONAL_BUDGETS, Budgets
 from roboeval_policy_sdk.submission.digests import sha256_file, write_sha256sums
-from roboeval_policy_sdk.submission.loader import load_entrypoint
+from roboeval_policy_sdk.submission.loader import (
+    INJECTED_ARGS,
+    instantiate_policy,
+    load_entrypoint,
+)
 
 POLICY_SRC = """\
 import numpy as np
@@ -16,11 +21,159 @@ class Policy:
         return np.zeros(16, dtype=np.float32)
 """
 
+FACTORY_SRC = """\
+import numpy as np
+
+class _P:
+    def __init__(self, resources_dir, device):
+        self.device = device
+    def reset(self, seed=None):
+        pass
+    def predict(self, observation):
+        return np.zeros(16, dtype=np.float32)
+
+def create_policy(resources_dir, device):
+    return _P(resources_dir, device)
+"""
+
+
+class RecordingPolicy:
+    """A duck-typed policy that records everything the harness injected into it."""
+
+    def __init__(self, resources_dir, device, budgets):
+        self.resources_dir = resources_dir
+        self.device = device
+        self.budgets = budgets
+
+    def reset(self, seed=None):
+        pass
+
+    def predict(self, observation):
+        return None
+
 
 def test_load_entrypoint_resolves_class(tmp_path):
     (tmp_path / "policy.py").write_text(POLICY_SRC)
     cls = load_entrypoint(tmp_path, "policy:Policy")
     assert cls.__name__ == "Policy"
+
+
+def test_load_entrypoint_resolves_factory_function(tmp_path):
+    (tmp_path / "policy.py").write_text(FACTORY_SRC)
+    target = load_entrypoint(tmp_path, "policy:create_policy")
+    assert target.__name__ == "create_policy"
+    assert callable(target)
+
+
+@pytest.mark.parametrize("source", [
+    "Policy = 1\n",          # a plain module attribute
+    "Policy = object()\n",   # an instance without __call__
+])
+def test_non_callable_entrypoint_is_bad_entrypoint(tmp_path, source):
+    (tmp_path / "policy.py").write_text(source)
+    with pytest.raises(ContractViolation) as e:
+        load_entrypoint(tmp_path, "policy:Policy")
+    assert e.value.verdict is Verdict.BAD_ENTRYPOINT
+    assert "not callable" in str(e.value)
+
+
+def test_instantiate_policy_injects_by_name_into_a_class(tmp_path):
+    budgets = Budgets(predict_seconds=0.5)
+    policy = instantiate_policy(
+        RecordingPolicy, resources_dir=tmp_path, device="cuda", budgets=budgets)
+    assert policy.resources_dir == str(tmp_path)
+    assert policy.device == "cuda"
+    assert policy.budgets is budgets
+
+
+def test_instantiate_policy_injects_by_name_into_a_factory(tmp_path):
+    seen = {}
+
+    def create_policy(resources_dir, device, budgets, arbitrary_argument):
+        seen["arbitrary_argument"] = arbitrary_argument
+        return RecordingPolicy(resources_dir, device, budgets)
+
+    policy = instantiate_policy(create_policy, resources_dir=tmp_path, device="cpu")
+    assert policy.resources_dir == str(tmp_path)
+    assert policy.device == "cpu"
+    # A parameter this SDK version knows nothing about is bound to None, not refused.
+    assert seen["arbitrary_argument"] is None
+
+
+def test_instantiate_policy_accepts_partner_platform_spellings(tmp_path):
+    budgets = Budgets(predict_seconds=0.25)
+
+    def create_policy(model_directory_path, budget):
+        return RecordingPolicy(model_directory_path, "cpu", budget)
+
+    policy = instantiate_policy(
+        create_policy, resources_dir=tmp_path, device="cpu", budgets=budgets)
+    assert policy.resources_dir == str(tmp_path)
+    assert policy.budgets is budgets
+
+
+def test_instantiate_policy_default_budgets_are_provisional(tmp_path):
+    policy = instantiate_policy(RecordingPolicy, resources_dir=tmp_path, device="cpu")
+    assert policy.budgets is PROVISIONAL_BUDGETS
+
+
+def _returns_none():
+    return None
+
+
+def _returns_a_bare_object():
+    return object()
+
+
+def _returns_reset_only():
+    class ResetOnly:
+        def reset(self, seed=None):
+            pass
+
+    return ResetOnly()
+
+
+@pytest.mark.parametrize("factory", [
+    _returns_none,
+    _returns_a_bare_object,
+    _returns_reset_only,
+])
+def test_instantiate_policy_rejects_none_and_non_policies(tmp_path, factory):
+    with pytest.raises(ContractViolation) as e:
+        instantiate_policy(factory, resources_dir=tmp_path, device="cpu")
+    assert e.value.verdict is Verdict.BAD_ENTRYPOINT
+
+
+def test_instantiate_policy_names_the_method_the_returned_object_lacks(tmp_path):
+    with pytest.raises(ContractViolation) as e:
+        instantiate_policy(_returns_reset_only, resources_dir=tmp_path, device="cpu")
+    assert "predict()" in str(e.value)
+
+
+def test_instantiate_policy_rejects_a_class_object(tmp_path):
+    """A factory that returns the class instead of calling it looks callable enough to pass the
+    method check, and would then fail deep inside the run — name it at load time."""
+    def create_policy(resources_dir, device):
+        return RecordingPolicy
+
+    with pytest.raises(ContractViolation) as e:
+        instantiate_policy(create_policy, resources_dir=tmp_path, device="cpu")
+    assert e.value.verdict is Verdict.BAD_ENTRYPOINT
+    assert "instead of an instance" in str(e.value)
+
+
+def test_injected_args_constant_matches_what_is_injected(tmp_path):
+    """INJECTED_ARGS documents the injected names, so it must not drift from them."""
+    seen = {}
+
+    def create_policy(resources_dir, device, budgets):
+        seen.update(resources_dir=resources_dir, device=device, budgets=budgets)
+        return RecordingPolicy(resources_dir, device, budgets)
+
+    instantiate_policy(create_policy, resources_dir=tmp_path, device="cpu")
+    assert set(INJECTED_ARGS) == set(seen)
+    # Every declared name got a real value: an unknown name would have arrived as None.
+    assert all(value is not None for value in seen.values())
 
 
 def test_missing_module_is_bad_entrypoint(tmp_path):

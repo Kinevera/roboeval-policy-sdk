@@ -94,6 +94,19 @@ def test_init_ignores_bytecode_caches_beside_the_template(tmp_path):
     assert not (tmp_path / "sub" / "__pycache__").exists()
 
 
+def test_init_template_subclasses_the_optional_base(tmp_path):
+    """The quickstarter reads the contract off the base, and still passes the contract test."""
+    runner = CliRunner()
+    bundle = tmp_path / "sub"
+    r = runner.invoke(cli, ["init", str(bundle)])
+    assert r.exit_code == 0, r.output
+    assert "class Policy(sdk.Policy)" in (bundle / "policy.py").read_text()
+
+    r = runner.invoke(cli, ["test", str(bundle), "--episodes", "1", "--steps", "2"])
+    assert r.exit_code == 0, r.output
+    assert "PASS" in r.output
+
+
 def test_validate_fails_on_broken_bundle(tmp_path):
     bundle = tmp_path / "sub"
     bundle.mkdir()
@@ -128,6 +141,67 @@ def test_test_reports_why_the_policy_failed_to_load(tmp_path):
     assert "policy_error" in r.output
     assert "no weights found" in r.output
     assert "FAIL" in r.output
+
+
+FACTORY_POLICY_SRC = """\
+import numpy as np
+
+
+class _Policy:
+    def __init__(self, model_directory_path, budget):
+        assert budget.predict_seconds > 0
+        self.model_directory_path = model_directory_path
+
+    def reset(self, seed=None):
+        pass
+
+    def predict(self, observation):
+        return np.zeros(16, dtype=np.float32)
+
+
+def create_policy(model_directory_path, budget):
+    return _Policy(model_directory_path, budget)
+"""
+
+
+def _use_factory_entrypoint(bundle: Path, source: str) -> None:
+    (bundle / "policy.py").write_text(source)
+    manifest = bundle / "submission.yaml"
+    manifest.write_text(
+        manifest.read_text().replace("entrypoint: policy:Policy",
+                                     "entrypoint: policy:create_policy"))
+
+
+def test_test_runs_a_factory_function_entrypoint(tmp_path):
+    """A factory function, spelled a partner platform's way, is a first-class entrypoint."""
+    runner = CliRunner()
+    bundle = tmp_path / "sub"
+    runner.invoke(cli, ["init", str(bundle)])
+    _use_factory_entrypoint(bundle, FACTORY_POLICY_SRC)
+
+    r = runner.invoke(cli, ["test", str(bundle), "--episodes", "1", "--steps", "2"])
+    assert r.exit_code == 0, r.output
+    assert "PASS" in r.output
+
+    r = runner.invoke(cli, ["validate", str(bundle)])
+    assert r.exit_code == 0, r.output
+
+
+def test_test_reports_a_factory_that_returns_nothing_as_bad_entrypoint(tmp_path):
+    """A factory that forgets to return is the participant's FAIL, with a verdict to name it."""
+    runner = CliRunner()
+    bundle = tmp_path / "sub"
+    runner.invoke(cli, ["init", str(bundle)])
+    _use_factory_entrypoint(
+        bundle, "def create_policy(model_directory_path, budget):\n    return None\n")
+
+    r = runner.invoke(cli, ["test", str(bundle), "--episodes", "1", "--steps", "1"])
+    assert r.exit_code == 1, r.output
+    assert "bad_entrypoint" in r.output
+    # The message must name the real defect, not the missing reset() it leads to.
+    assert "entrypoint returned None instead of a policy" in r.output
+    assert "FAIL" in r.output
+    assert "Traceback" not in r.output
 
 
 def test_test_reports_harness_fault_as_clean_tool_error(tmp_path):

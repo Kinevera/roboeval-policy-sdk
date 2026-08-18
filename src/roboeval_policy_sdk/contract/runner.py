@@ -23,6 +23,7 @@ from roboeval_policy_sdk.contract.report import ContractReport, EpisodeResult
 from roboeval_policy_sdk.errors import ContractViolation, Verdict
 from roboeval_policy_sdk.fixtures.format import EpisodeFixture, Fixture
 from roboeval_policy_sdk.injection import smart_call
+from roboeval_policy_sdk.submission.loader import check_policy
 
 try:
     import resource
@@ -47,6 +48,14 @@ def run_contract_test(policy_factory: Callable[[], object], fixture: Fixture,
         t0 = time.perf_counter()
         try:
             policy = policy_factory()
+        except ContractViolation as exc:
+            # A typed verdict survives the factory: instantiate_policy raises BAD_ENTRYPOINT for
+            # an entrypoint that returns no usable policy, and that must not read as a crash.
+            # Mirrors how _run_episode treats a ContractViolation out of reset.
+            report.load_seconds = time.perf_counter() - t0
+            report.load_verdict = exc.verdict
+            report.load_error = str(exc)
+            return report
         except Exception:  # noqa: BLE001 - constructing the policy is participant code
             report.load_seconds = time.perf_counter() - t0
             report.load_verdict = Verdict.POLICY_ERROR
@@ -61,9 +70,14 @@ def run_contract_test(policy_factory: Callable[[], object], fixture: Fixture,
             report.load_error = (f"policy load took {report.load_seconds:.1f}s, "
                                  f"budget {budgets.load_seconds:.1f}s")
             return report
-        if not callable(getattr(policy, "reset", None)):
-            report.load_verdict = Verdict.BAD_ENTRYPOINT
-            report.load_error = "policy has no callable reset(); the Policy API requires reset()"
+        # The same check instantiate_policy runs, deliberately shared rather than restated:
+        # the CLI reaches a policy through the loader and a direct run_contract_test caller
+        # does not, and both must earn the same verdict for the same defect.
+        try:
+            check_policy(policy)
+        except ContractViolation as exc:
+            report.load_verdict = exc.verdict
+            report.load_error = str(exc)
             return report
 
         for i, ep in enumerate(fixture.episodes):

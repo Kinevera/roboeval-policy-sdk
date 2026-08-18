@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from roboeval_policy_sdk.errors import ParticipantVisibleError
 
-#: The one definition of a well-formed ``module:Class`` entrypoint. The manifest schema and the
+#: The one definition of a well-formed ``module:name`` entrypoint. The manifest schema and the
 #: runtime loader must agree on it, so the loader imports this constant instead of restating it.
 ENTRYPOINT_PATTERN = r"^[A-Za-z_][\w.]*:[A-Za-z_]\w*$"
 

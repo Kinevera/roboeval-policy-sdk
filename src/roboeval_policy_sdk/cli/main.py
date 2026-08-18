@@ -7,12 +7,12 @@ from pathlib import Path
 
 import click
 
+from roboeval_policy_sdk.contract.budgets import PROVISIONAL_BUDGETS
 from roboeval_policy_sdk.contract.runner import run_contract_test
 from roboeval_policy_sdk.errors import ContractViolation, ParticipantVisibleError
 from roboeval_policy_sdk.fixtures.format import load_fixture
 from roboeval_policy_sdk.fixtures.synthetic import make_synthetic_fixture
-from roboeval_policy_sdk.injection import smart_call
-from roboeval_policy_sdk.submission.loader import load_entrypoint
+from roboeval_policy_sdk.submission.loader import instantiate_policy, load_entrypoint
 from roboeval_policy_sdk.submission.packager import package_bundle
 from roboeval_policy_sdk.submission.schema import load_manifest
 from roboeval_policy_sdk.submission.validator import validate_bundle
@@ -104,15 +104,18 @@ def test(bundle: Path, fixture_path, episodes, steps, device, image_mode):
         # report verdicts rather than raising, so a ContractViolation from anywhere else here
         # is fixture or harness territory and belongs in the exit-2 arm below.
         try:
-            cls = load_entrypoint(bundle, manifest.entrypoint)
+            target = load_entrypoint(bundle, manifest.entrypoint)
         except ContractViolation as exc:
             click.echo(f"entrypoint: {exc.verdict.value}", err=True)
             click.echo(f"  {exc}", err=True)
             click.echo("FAIL")
             raise SystemExit(1) from exc
-        factory = lambda: smart_call(
-            cls, {"resources_dir": str(bundle / "resources"), "device": device})
-        report = run_contract_test(factory, fixture)
+        # One budgets value for both sides of the run: what the policy is told it has and what
+        # the runner enforces cannot drift apart.
+        budgets = PROVISIONAL_BUDGETS
+        factory = lambda: instantiate_policy(
+            target, resources_dir=bundle / "resources", device=device, budgets=budgets)
+        report = run_contract_test(factory, fixture, budgets)
     except ParticipantVisibleError as exc:
         click.echo(f"error: {exc}", err=True)
         raise SystemExit(2) from exc

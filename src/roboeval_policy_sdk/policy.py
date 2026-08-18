@@ -8,17 +8,42 @@ import numpy as np
 
 from roboeval_policy_sdk.abi.openarm_v1 import ACTION_DIM
 from roboeval_policy_sdk.errors import ContractViolation, Verdict
+from roboeval_policy_sdk.observation import Observation
 
 
-class ChunkedPolicy:
+# A plain class, not an ABC: `abstractmethod` would make the base read as mandatory, and duck
+# typing — not `isinstance` — is the contract; a metaclass is one more thing to collide with a
+# participant's own model base.
+class Policy:
+    """Optional base class for the openarm-v1 Policy API.
+
+    Subclassing is not required — any object with callable reset() and predict() satisfies
+    the contract, and the harness binds constructor arguments by name — but the base gives
+    IDE and type-checker support, no-op reset()/close(), and a predict() that fails loudly
+    until overridden.
+    """
+
+    def reset(self, seed: int | None = None) -> None:
+        """Start a new episode. Called once per episode before the first predict()."""
+
+    def predict(self, observation: Observation) -> np.ndarray:
+        """Return one float32[16] absolute joint target for one canonical observation."""
+        raise NotImplementedError("Policy subclasses must implement predict()")
+
+    def close(self) -> None:
+        """Release resources. Optional; must be idempotent."""
+
+
+class ChunkedPolicy(Policy):
     """Base class for chunk-emitting models (e.g. GR00T-style action heads).
 
     Subclasses implement predict_chunk() returning (T, 16) float; the base
     class dispenses one action per predict() call and refills when the queue
-    empties. Subclasses overriding reset() should call super().reset().
+    empties. Subclasses overriding reset() should call super().reset(seed).
     """
 
-    def reset(self) -> None:
+    def reset(self, seed: int | None = None) -> None:
+        super().reset(seed)
         self._action_queue: deque = deque()
 
     def predict(self, observation) -> np.ndarray:

@@ -38,6 +38,17 @@ same validators and budget semantics the graders apply. `--image`, which runs
 the bundle inside the pinned runtime-profile image, is pending the
 runtime-image release.
 
+The `entrypoint` in `submission.yaml` may name a class or a factory function:
+`policy:create_policy` works as well as `policy:Policy`. Either way it must
+return a policy object — an instance with `reset()` and `predict()`, never
+`None` or the class itself. The harness injects `resources_dir` (a `str`
+path), `device`, and `budgets` by name, so declare only the parameters you
+want; a parameter this SDK does not know keeps its default, or receives `None`
+if it has none — which is why a later SDK can add values without breaking your
+policy. `model_directory_path` and `budget` are accepted spellings of the
+first and last. `roboeval_policy_sdk.Policy` is an optional base class
+(`reset`/`predict`/`close`) for IDE support; a plain class works too.
+
 Exit codes are uniform: `0` success (`PASS` for `test`), `1` validation issues
 or a contract-test `FAIL`, `2` a tool error — including `--image` until the
 images ship.

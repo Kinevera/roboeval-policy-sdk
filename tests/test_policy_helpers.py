@@ -1,7 +1,11 @@
 import numpy as np
 import pytest
 
-from roboeval_policy_sdk import ChunkedPolicy, ContractViolation, Verdict, seed_everything
+from roboeval_policy_sdk import ChunkedPolicy, ContractViolation, Policy, Verdict, seed_everything
+from roboeval_policy_sdk.contract.runner import run_contract_test
+from roboeval_policy_sdk.fixtures.synthetic import make_synthetic_fixture
+
+FX = make_synthetic_fixture(n_episodes=1, n_steps=2, seed=0)
 
 
 class TwoStepChunker(ChunkedPolicy):
@@ -83,6 +87,44 @@ def test_predict_without_reset_uses_lazy_queue():
     p = TwoStepChunker()
     assert p.predict(None)[0] == 1.0
     assert p.calls == 1
+
+
+def test_policy_base_is_exported_and_optional():
+    """Duck typing stays the contract: nothing checks isinstance of the base."""
+    class DuckTyped:
+        def reset(self, seed=None):
+            pass
+
+        def predict(self, observation):
+            return np.zeros(16, dtype=np.float32)
+
+    assert not issubclass(DuckTyped, Policy)
+    assert run_contract_test(DuckTyped, FX).passed
+
+
+def test_policy_base_defaults():
+    p = Policy()
+    assert p.reset() is None
+    assert p.reset(seed=3) is None
+    assert p.close() is None
+    assert p.close() is None  # close() must stay idempotent
+    with pytest.raises(NotImplementedError):
+        p.predict(FX.episodes[0].steps[0])
+
+
+def test_policy_subclass_passes_contract_test():
+    class P(Policy):
+        def predict(self, observation):
+            return np.zeros(16, dtype=np.float32)
+
+    assert run_contract_test(P, FX).passed
+
+
+def test_chunked_policy_is_a_policy():
+    assert issubclass(ChunkedPolicy, Policy)
+    p = TwoStepChunker()
+    p.reset(seed=1)  # the harness passes a seed; the queue reset must accept it
+    assert p.predict(None)[0] == 1.0
 
 
 def test_seed_everything_makes_numpy_reproducible():

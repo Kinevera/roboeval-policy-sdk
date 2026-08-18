@@ -90,6 +90,19 @@ def test_factory_exception_is_load_policy_error():
     assert not report.passed
 
 
+def test_factory_contract_violation_is_its_typed_load_verdict():
+    """instantiate_policy's BAD_ENTRYPOINT must not be flattened into a policy_error crash."""
+    def factory():
+        raise ContractViolation(
+            Verdict.BAD_ENTRYPOINT, "entrypoint returned None instead of a policy")
+
+    report = run_contract_test(factory, FX)
+    assert report.load_verdict is Verdict.BAD_ENTRYPOINT
+    assert "entrypoint returned None instead of a policy" in report.load_error
+    assert report.episodes == []
+    assert not report.passed
+
+
 def test_policy_without_reset_is_bad_entrypoint():
     class NoReset:
         def predict(self, observation):
@@ -98,6 +111,18 @@ def test_policy_without_reset_is_bad_entrypoint():
     report = run_contract_test(lambda: NoReset(), FX)
     assert report.load_verdict is Verdict.BAD_ENTRYPOINT
     assert "reset" in report.load_error
+    assert report.episodes == []
+
+
+def test_policy_without_predict_is_bad_entrypoint():
+    """Both halves of the shape check reach a direct run_contract_test caller, not just reset()."""
+    class NoPredict:
+        def reset(self, seed=None):
+            pass
+
+    report = run_contract_test(lambda: NoPredict(), FX)
+    assert report.load_verdict is Verdict.BAD_ENTRYPOINT
+    assert "predict" in report.load_error
     assert report.episodes == []
 
 
