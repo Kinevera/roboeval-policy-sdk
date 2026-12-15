@@ -287,7 +287,7 @@ def validate_observation(obs: CodeObservation, *, spec: ContractSpec = OPENARM_C
         )
     _check_keys("images", obs.images, spec)
     for key in spec.camera_keys:
-        _check_array("image", key, obs.images[key], spec.image_shape, np.uint8)
+        _check_array("image", key, obs.images[key], spec.image_shape, np.uint8, True)
     # Exactly an ndarray, checked before np.asarray reads it: a list, a masked array or any
     # object with __array__ would otherwise reach the policy as it is.
     if type(obs.state) is not np.ndarray:

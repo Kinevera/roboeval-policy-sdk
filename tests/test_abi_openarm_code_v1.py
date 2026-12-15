@@ -753,3 +753,15 @@ def test_a_plain_dict_is_still_accepted_for_every_mapping():
     for field in ("images", "depth", "intrinsics", "camera_to_base"):
         assert type(getattr(obs, field)) is dict
     assert validate_observation(obs) is None
+
+
+@pytest.mark.parametrize("camera", CAMERA_KEYS)
+@pytest.mark.parametrize("kind", ["masked", "subclass"])
+def test_an_image_that_is_not_exactly_an_ndarray_is_bad_observation(kind, camera):
+    obs = make_code_observation()
+    image = np.zeros((360, 640, 3), np.uint8)
+    obs.images[camera] = np.ma.masked_array(image) if kind == "masked" else image.view(_SubArray)
+    err = _violation(obs)
+    assert err.verdict is V.BAD_OBSERVATION
+    assert "image" in str(err)
+    assert repr(camera) in str(err)
