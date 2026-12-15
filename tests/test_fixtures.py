@@ -446,3 +446,68 @@ def test_synthetic_code_v1_round_trips(tmp_path):
     assert loaded.policy_api == "openarm-code-v1"
     for x, y in zip(_all_arrays(fx), _all_arrays(loaded), strict=True):
         assert x.dtype == y.dtype and np.array_equal(x, y)
+
+
+# ---------------------------------------------------------------------------------------
+# every member holds meta n_steps steps
+# ---------------------------------------------------------------------------------------
+def _fixture_for(api, tmp_path):
+    path = tmp_path / "fx.npz"
+    if api == "openarm-code-v1":
+        save_fixture(_random_code_fixture(1, 2), path)
+    else:
+        save_fixture(make_synthetic_fixture(1, 2, seed=1), path)
+    return path
+
+
+_STEP_CASES = [("openarm-v1", "ep0_front"), ("openarm-v1", "ep0_state"),
+               ("openarm-code-v1", "ep0_front"), ("openarm-code-v1", "ep0_state"),
+               ("openarm-code-v1", "ep0_front_depth")]
+
+
+@pytest.mark.parametrize("api", ["openarm-v1", "openarm-code-v1"])
+def test_member_with_too_few_steps_is_unreadable_fixture(tmp_path, api):
+    path = _fixture_for(api, tmp_path)
+    meta = _read_meta(path)
+    meta["episodes"][0]["n_steps"] = 3
+    _rewrite(path, meta=meta)
+    with pytest.raises(ParticipantVisibleError) as exc:
+        load_fixture(path)
+    msg = str(exc.value)
+    assert msg.startswith("unreadable fixture:")
+    assert "3" in msg and "2" in msg
+
+
+@pytest.mark.parametrize("api, member", _STEP_CASES)
+def test_a_single_short_member_is_named(tmp_path, api, member):
+    path = _fixture_for(api, tmp_path)
+    with np.load(path, allow_pickle=False) as data:
+        short = data[member][:1].copy()
+    _rewrite(path, extra={member: short})
+    with pytest.raises(ParticipantVisibleError) as exc:
+        load_fixture(path)
+    msg = str(exc.value)
+    assert msg.startswith("unreadable fixture:")
+    assert member in msg and "1" in msg and "2" in msg
+
+
+@pytest.mark.parametrize("api", ["openarm-v1", "openarm-code-v1"])
+def test_member_with_too_many_steps_is_unreadable_fixture(tmp_path, api):
+    path = _fixture_for(api, tmp_path)
+    meta = _read_meta(path)
+    meta["episodes"][0]["n_steps"] = 1
+    _rewrite(path, meta=meta)
+    with pytest.raises(ParticipantVisibleError) as exc:
+        load_fixture(path)
+    assert str(exc.value).startswith("unreadable fixture:")
+
+
+@pytest.mark.parametrize("bad", ["2", 2.0, True, None, -1])
+def test_non_integer_n_steps_is_unreadable_fixture(tmp_path, bad):
+    path = _fixture_for("openarm-v1", tmp_path)
+    meta = _read_meta(path)
+    meta["episodes"][0]["n_steps"] = bad
+    _rewrite(path, meta=meta)
+    with pytest.raises(ParticipantVisibleError) as exc:
+        load_fixture(path)
+    assert str(exc.value).startswith("unreadable fixture:")
