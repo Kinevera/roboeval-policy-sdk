@@ -343,7 +343,7 @@ def _matrix(o, camera):
 
 _IMG = np.zeros((360, 640, 3), np.uint8)
 _DEPTH = np.zeros(DEPTH_SHAPE, np.float32)
-_NDA = "not an ndarray"
+_NDA = "must be exactly an np.ndarray, got"
 _NF = "NaN or infinite"
 
 # (id, mutate(obs, camera), verdict, field word, rule word)
@@ -460,6 +460,33 @@ def test_extra_camera_key_is_bad_observation_and_named(field):
     assert field in str(err)
     assert "'extra'" in str(err)
     assert "unexpected camera keys" in str(err)
+
+
+@pytest.mark.parametrize("field", ["images", "depth", "intrinsics", "camera_to_base"])
+def test_extra_camera_keys_are_listed_once_quoted_and_sorted(field):
+    obs = make_code_observation()
+    getattr(obs, field)["zz"] = getattr(obs, field)["front"]
+    getattr(obs, field)["extra"] = getattr(obs, field)["front"]
+    assert str(_violation(obs)) == f"unexpected camera keys in {field}: 'extra', 'zz'"
+
+
+@pytest.mark.parametrize(
+    ("field", "make", "type_name"),
+    [
+        ("image", lambda o: o.images.update(front=np.ma.masked_array(o.images["front"])),
+         "MaskedArray"),
+        ("depth", lambda o: o.depth.update(front=[[1.0]]), "list"),
+        ("intrinsics", lambda o: o.intrinsics.update(front=np.ma.masked_array(_k())),
+         "MaskedArray"),
+        ("camera_to_base", lambda o: o.camera_to_base.update(front=None), "NoneType"),
+    ],
+)
+def test_per_camera_type_message_names_the_type_it_got(field, make, type_name):
+    obs = make_code_observation()
+    make(obs)
+    assert str(_violation(obs)) == (
+        f"{field} 'front' must be exactly an np.ndarray, got {type_name}"
+    )
 
 
 @pytest.mark.parametrize("field", ["images", "depth"])
@@ -705,7 +732,7 @@ def test_state_that_is_not_exactly_an_ndarray_is_bad_observation(make):
     err = _violation(obs)
     assert err.verdict is V.BAD_OBSERVATION
     assert "state" in str(err)
-    assert type(obs.state).__name__ in str(err)
+    assert str(err) == f"state must be exactly an np.ndarray, got {type(obs.state).__name__}"
 
 
 def _read_only_state():
