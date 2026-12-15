@@ -8,7 +8,7 @@ Error attribution is two-tier and deliberate. Participant code — the factory,
 so any exception becomes a typed verdict on the report (for `verdict()` and `episode_report()`,
 a status first). A `SystemExit` raised there is treated as an exception, not as a request to
 leave this tool: it is `policy_error` where it happened (for `close`, on `close_verdict`), and
-the run goes on. `KeyboardInterrupt` and every other `BaseException` still propagate.
+the run goes on. `KeyboardInterrupt` and every other exit that is not an `Exception` still propagate.
 Everything else (fixture data, the validators, this module's own
 bookkeeping) is evaluator territory: a failure there propagates out of
 `run_contract_test` rather than being blamed on the policy.
