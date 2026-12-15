@@ -69,6 +69,27 @@ class ContractSpec:
             value = getattr(self, field)
             if type(value) is not tuple or not all(type(n) is int and n > 0 for n in value):
                 raise ValueError(f"{field} must be a tuple of positive int, got {value!r}")
+        if len(self.image_shape) != 3 or self.image_shape[2] != 3:
+            raise ValueError(f"image_shape must be (height, width, 3), got {self.image_shape!r}")
+        if len(self.depth_shape) != 2:
+            raise ValueError(f"depth_shape must be (height, width), got {self.depth_shape!r}")
+        if self.depth_shape != self.image_shape[:2]:
+            raise ValueError(
+                f"depth_shape must equal the image's (height, width) {self.image_shape[:2]!r}, "
+                f"got {self.depth_shape!r}"
+            )
+        layout = self.state_layout
+        if type(layout) is not tuple or not all(
+            type(seg) is tuple
+            and len(seg) == 2
+            and type(seg[0]) is str
+            and type(seg[1]) is int
+            and seg[1] > 0
+            for seg in layout
+        ):
+            raise ValueError(
+                f"state_layout must be a tuple of (str, positive int) pairs, got {layout!r}"
+            )
         if type(self.control_rate_hz) is not int:
             raise ValueError(f"control_rate_hz must be an int, got {self.control_rate_hz!r}")
         if not self.camera_keys or len(set(self.camera_keys)) != len(self.camera_keys):
