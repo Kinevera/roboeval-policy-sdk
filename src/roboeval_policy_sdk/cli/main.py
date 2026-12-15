@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shutil
+import sys
 from importlib import resources as ilr
 from pathlib import Path
 
@@ -147,14 +148,14 @@ def test(bundle: Path, fixture_path, episodes, steps, device, image_mode):
     if report.load_verdict is not None:
         click.echo(f"load failed: {report.load_verdict.value}")
         if report.load_error:
-            click.echo(f"  {report.load_error.splitlines()[-1]}")
+            click.echo(_for_stdout(f"  {report.load_error.splitlines()[-1]}"))
     for ep in report.episodes:
         status = "ok" if ep.verdict is None else ep.verdict.value
         click.echo(f"episode {ep.index} (seed={ep.seed}): {ep.steps_completed} steps, {status}")
         if ep.error:
-            click.echo(f"  {ep.error.splitlines()[-1]}")
+            click.echo(_for_stdout(f"  {ep.error.splitlines()[-1]}"))
         for line in _self_verdict_lines(ep):
-            click.echo(line)
+            click.echo(_for_stdout(line))
     click.echo("PASS" if report.passed else "FAIL")
     raise SystemExit(0 if report.passed else 1)
 
@@ -180,6 +181,15 @@ def package_cmd(bundle: Path, out_dir: Path):
         raise SystemExit(2) from exc
     click.echo(f"code.zip sha256: {result.code_sha256}")
     click.echo(f"wrote {result.code_zip} and {result.sha256sums}")
+
+
+def _for_stdout(text: str) -> str:
+    """`text` as stdout can encode it: unchanged on UTF-8, backslash-escaped elsewhere.
+
+    Policy-controlled text must never crash the report; stdout itself is left alone.
+    """
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    return text.encode(encoding, "backslashreplace").decode(encoding)
 
 
 def _self_verdict_lines(ep) -> list[str]:
