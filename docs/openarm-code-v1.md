@@ -30,6 +30,11 @@ is this contract's spec, built from the module constants, and `validate_action` 
 `validate_observation` take it as the keyword `spec=` (default `OPENARM_CODE_V1`). The module
 constants stay the authoritative definition of `openarm-code-v1`.
 
+`ContractSpec` checks its values when it is built and never coerces them: `camera_keys` and
+`joint_names` must be tuples of `str`, `image_shape` and `depth_shape` tuples of positive
+`int`, and `control_rate_hz` a positive `int` (a `bool` is not an `int`). A wrong value
+raises `ValueError` naming the field.
+
 ## Differences from openarm-v1
 
 The shared fields and `validate_action` follow the `openarm-v1` checks, with these
@@ -42,14 +47,18 @@ differences, all for `openarm-code-v1` only (the `openarm-v1` validators are unc
    with lo <= hi, otherwise `validate_action` raises `ValueError` (a harness fault, not a
    verdict). A spec with another joint set gets no fallback.
 2. The shared fields are stricter: `state` must be finite (`non_finite`), `state` must be
-   exactly an `np.ndarray` and the observation must be a `CodeObservation`
-   (`bad_observation`). A list, tuple, masked array, other `ndarray` subclass, `__array__`
-   object or `memoryview` is refused, never coerced; a read-only or non-contiguous
-   `np.ndarray` is accepted. A ragged object array is `wrong_shape`.
+   exactly an `np.ndarray` and the observation must be exactly a `CodeObservation`, not a
+   subclass (`bad_observation`). A list, tuple, masked array, other `ndarray` subclass,
+   `__array__` object or `memoryview` is refused, never coerced; a read-only or non-contiguous
+   `np.ndarray` is accepted. An object-dtype array is checked like any `ndarray`:
+   `wrong_shape` when its shape is not the required one, otherwise `wrong_dtype`.
 3. Hardening of the per-camera arrays: `images`, `depth`, `intrinsics` and `camera_to_base`
    values must be exactly `np.ndarray` (subclasses such as `np.ma.MaskedArray` and
    `np.matrix` are `bad_observation`), and extra camera keys of mixed types still give
-   `bad_observation`.
+   `bad_observation`. The message names the type it got, for example
+   `depth 'front' must be exactly an np.ndarray, got MaskedArray` (the state message reads
+   `state must be exactly an np.ndarray, got list`), and the extra keys are listed once-quoted
+   and sorted, for example `unexpected camera keys in depth: 'aa', 'zz'`.
 4. `images` and the three new fields must be exactly a `dict`; any other mapping, including
    an `OrderedDict`, a `defaultdict` or any `dict` subclass, gets `bad_observation`. The
    validators never coerce, so a producer must send plain `dict`s and an `np.ndarray` state.
@@ -128,12 +137,12 @@ Checks run in this order: shared fields (images, state, language), then `depth`,
 
 | Verdict | When it fires |
 |---|---|
-| `wrong_shape` | An image, state, depth, K or T array, or an action, has the wrong shape (or a ragged action, or a ragged object-array state). |
+| `wrong_shape` | An image, state, depth, K or T array, or an action, has the wrong shape (or a ragged action). |
 | `wrong_dtype` | Wrong dtype. No coercion, except that an action may be any float dtype. |
 | `non_finite` | NaN or infinity in an action, state, depth, K or T. |
 | `joint_limit` | An action is outside the supplied joint limits. |
 | `missing_camera` | A camera is missing from `images`, `depth`, `intrinsics` or `camera_to_base` (the message names the field and the camera). |
-| `bad_observation` | A per-camera field (`images`, `depth`, `intrinsics`, `camera_to_base`) that is not exactly a `dict`, a `state` that is not exactly an `np.ndarray`, an extra camera key in any dict, a value not exactly an `np.ndarray`, an observation that is not a `CodeObservation`, an empty or non-string `language`, a negative depth value, or a broken K rule or T rule above (the message names the field, the camera and the rule). |
+| `bad_observation` | A per-camera field (`images`, `depth`, `intrinsics`, `camera_to_base`) that is not exactly a `dict`, a `state` that is not exactly an `np.ndarray`, an extra camera key in any dict, a value not exactly an `np.ndarray`, an observation that is not exactly a `CodeObservation`, an empty or non-string `language`, a negative depth value, or a broken K rule or T rule above (the message names the field, the camera and the rule). |
 | `deadline` | Runtime verdict from the SDK, not raised by the validators. |
 | `budget_exceeded` | Runtime verdict from the SDK, not raised by the validators. |
 | `load_timeout` | Runtime verdict from the SDK, not raised by the validators. |

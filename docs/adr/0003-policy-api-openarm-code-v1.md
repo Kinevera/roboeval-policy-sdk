@@ -25,14 +25,15 @@ Add a second Policy API, `openarm-code-v1`, next to the frozen one.
 - `run_contract_test` dispatches on the fixture's `policy_api`. `roboeval-sdk test` refuses a
   `--fixture` whose API differs from the bundle manifest's (exit 2), and an unsupported name is
   refused before the policy is built.
-- The stricter shared-field checks (finite state, a `CodeObservation` instance, `state` exactly an
+- The stricter shared-field checks (finite state, the observation exactly a `CodeObservation`, `state` exactly an
   `np.ndarray`, the per-camera mappings exactly `dict`s) apply to `openarm-code-v1` only; the
   validators never coerce, and `openarm-v1` behaves as in 0.1.0.
 - `BASE_FRAME = "arm_origin"`: the OpenArm v2 bimanual model's root frame.
 - `validate_action` falls back to the packaged joint-limits file when no limits are passed, for
   the OpenArm joint set only. The file does not exist yet, so the fallback is provisional.
 - `ContractSpec`, `PolicyApi` and `DEPTH_INVALID` are public; `ContractSpec` and `PolicyApi` are
-  frozen dataclasses.
+  frozen dataclasses; `ContractSpec` checks its values at construction (tuples of `str`, positive
+  `int` shapes and control rate) and never coerces.
 - The validator module was contributed under Apache-2.0 by its author.
 - `abi/openarm_code_v1.py` is frozen from the v0.2.0 tag, like `abi/openarm_v1.py`.
 
