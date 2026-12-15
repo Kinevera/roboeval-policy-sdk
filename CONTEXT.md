@@ -51,7 +51,7 @@ The immutable artifact pair: a code bundle (`submission.yaml`, `policy.py`, opti
 _Avoid_: single monolithic zip, external weight URL
 
 **Runtime Profile**:
-A versioned dependency manifest (exact Python/framework pins) built into a public, digest-pinned policy-runtime image; declared in `submission.yaml`.
+A versioned dependency manifest (Python version plus package requirements: PEP 440 ranges while unfrozen, exact pins once frozen) built into a public, digest-pinned policy-runtime image; declared in `submission.yaml`. `numpy` is the minimal profile for code policies (Python 3.11, numpy `>=1.26,<3`).
 _Avoid_: participant-chosen dependencies, unpinned image tag
 
 **ParticipantVisibleError**:
@@ -75,3 +75,4 @@ _Avoid_: raw internal traceback, sanitized-into-uselessness error
 
 - "SDK version" vs "Policy API version": the package semver moves freely; `openarm-v1` is frozen. A submission pins `policy_api`, not the package version.
 - "ADR-000N" now names two sequences: this repo's `docs/adr/` (SDK-owned decisions, from 0001) and the RoboEval monorepo's (founding Policy API decisions 0002–0005; mirroring them here is deferred) — resolved: a bare ADR-000N means this repo; monorepo records are cited as "RoboEval monorepo ADR-000N".
+- Profile pins vs ranges: unfrozen profiles may hold ranges, frozen profiles hold exact pins (owner, 2026-12-15); RoboEval monorepo ADR-0005's "exact pins" describes frozen profiles.
