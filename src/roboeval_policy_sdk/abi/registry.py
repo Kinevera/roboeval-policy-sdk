@@ -40,6 +40,13 @@ def _synthetic_openarm_v1(n_episodes: int = 2, n_steps: int = 5, seed: int = 0) 
     return make_synthetic_fixture(n_episodes=n_episodes, n_steps=n_steps, seed=seed)
 
 
+def _synthetic_openarm_code_v1(n_episodes: int = 2, n_steps: int = 5, seed: int = 0) -> Fixture:
+    from roboeval_policy_sdk.fixtures.synthetic import make_synthetic_fixture
+
+    return make_synthetic_fixture(
+        n_episodes=n_episodes, n_steps=n_steps, seed=seed, policy_api=openarm_code_v1.POLICY_API)
+
+
 _POLICY_APIS: dict[str, PolicyApi] = {
     openarm_v1.POLICY_API: PolicyApi(
         name=openarm_v1.POLICY_API,
@@ -55,7 +62,7 @@ _POLICY_APIS: dict[str, PolicyApi] = {
         validate_observation=openarm_code_v1.validate_observation,
         validate_action=openarm_code_v1.validate_action,
         camera_keys=openarm_code_v1.CAMERA_KEYS,
-        synthetic_fixture=None,
+        synthetic_fixture=_synthetic_openarm_code_v1,
     ),
 }
 
