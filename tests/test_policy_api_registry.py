@@ -3,10 +3,10 @@ import typing
 
 import numpy as np
 import pytest
-from roboeval_policy_sdk.abi.registry import SUPPORTED_POLICY_APIS, get_policy_api
 
 from roboeval_policy_sdk import ContractViolation, Observation, ParticipantVisibleError
 from roboeval_policy_sdk.abi import openarm_code_v1, openarm_v1
+from roboeval_policy_sdk.abi.registry import SUPPORTED_POLICY_APIS, get_policy_api
 from roboeval_policy_sdk.fixtures.format import Fixture
 from roboeval_policy_sdk.fixtures.synthetic import make_synthetic_fixture
 from roboeval_policy_sdk.observation import CodeObservation
