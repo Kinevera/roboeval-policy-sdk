@@ -257,7 +257,16 @@ _BAD_IMG = _set("images", [[1.0]], "front")
 _BAD_STATE = _set("state", [1.0])
 _SHORT_STATE = _set("state", lambda: np.zeros(15, np.float32))
 _BAD_LANG = _set("language", "")
-row("order/obs-type-before-everything")
+row("order/obs-type-before-everything", _set("images", None))
+row("order/obs-type-before-image-keys", _drop("images", "front"))
+row("order/images-two-missing-cameras-first-in-camera-order",
+    _drop("images", "wrist_right"), _drop("images", "front"))
+row("order/depth-two-missing-cameras-first-in-camera-order",
+    _drop("depth", "wrist_right"), _drop("depth", "front"))
+row("order/intrinsics-cameras-in-camera-order",
+    _set("intrinsics", [[1.0]], "wrist_right"), _set("intrinsics", [[1.0]], "front"))
+row("order/camera_to_base-cameras-in-camera-order",
+    _set("camera_to_base", [[1.0]], "wrist_right"), _set("camera_to_base", [[1.0]], "front"))
 row("order/images-mapping-before-missing-key", _replace_mapping("images", lambda m: None),
     _drop("depth", "front"))
 row("order/missing-before-extra", _drop("images", "wrist_right"), _add("images", "extra"))
@@ -311,8 +320,9 @@ SWAPPED = {
                                       b.camera_to_base),
     "obs/namespace": lambda b: types.SimpleNamespace(images=b.images, state=b.state,
                                                      language=b.language),
-    "order/obs-type-before-everything": lambda b: Observation(
-        b.images, [1.0], ""),
+    "order/obs-type-before-everything": lambda b: types.SimpleNamespace(
+        images=None, state=[1.0], language=""),
+    "order/obs-type-before-image-keys": lambda b: Observation(b.images, b.state, b.language),
 }
 
 
@@ -504,7 +514,12 @@ EXPECTED: dict[str, tuple[str, str | None]] = {
     'camera_to_base/last-row-off': ('bad_observation', "camera_to_base 'front': last row must be [0, 0, 0, 1] (tolerance 1e-9), got [1e-08, 0.0, 0.0, 1.0]"),
     'camera_to_base/not-orthonormal': ('bad_observation', "camera_to_base 'front': rotation block is not orthonormal (max |R^T R - I| = 3)"),
     'camera_to_base/huge-rotation': ('bad_observation', "camera_to_base 'front': rotation block is not orthonormal (max |R^T R - I| = inf)"),
-    'order/obs-type-before-everything': ('bad_observation', 'observation must be a CodeObservation, got Observation'),
+    'order/obs-type-before-everything': ('bad_observation', 'observation must be a CodeObservation, got SimpleNamespace'),
+    'order/obs-type-before-image-keys': ('bad_observation', 'observation must be a CodeObservation, got Observation'),
+    'order/images-two-missing-cameras-first-in-camera-order': ('missing_camera', "missing images for camera 'front'"),
+    'order/depth-two-missing-cameras-first-in-camera-order': ('missing_camera', "missing depth for camera 'front'"),
+    'order/intrinsics-cameras-in-camera-order': ('bad_observation', "intrinsics 'front' must be exactly an np.ndarray, got list"),
+    'order/camera_to_base-cameras-in-camera-order': ('bad_observation', "camera_to_base 'front' must be exactly an np.ndarray, got list"),
     'order/images-mapping-before-missing-key': ('bad_observation', 'images must be a dict keyed by camera name, got NoneType'),
     'order/missing-before-extra': ('missing_camera', "missing images for camera 'wrist_right'"),
     'order/images-keys-before-image-arrays': ('missing_camera', "missing images for camera 'wrist_right'"),
