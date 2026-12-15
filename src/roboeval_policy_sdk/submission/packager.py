@@ -53,9 +53,13 @@ def package_bundle(bundle_dir: str | Path, out_dir: str | Path) -> PackageResult
 
     out_dir.mkdir(parents=True, exist_ok=True)
     code_zip = out_dir / "code.zip"
-    with zipfile.ZipFile(code_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+    # Members are STORED (not compressed), so the bytes do not depend on the zlib build, and
+    # the creating-system byte is fixed so a Windows host produces the same bytes as Linux.
+    with zipfile.ZipFile(code_zip, "w", zipfile.ZIP_STORED) as zf:
         for f in code_files:
             info = zipfile.ZipInfo(f.relative_to(bundle_dir).as_posix(), date_time=_EPOCH)
+            info.compress_type = zipfile.ZIP_STORED
+            info.create_system = 3  # ZipInfo defaults to 0 on Windows, 3 elsewhere
             info.external_attr = 0o644 << 16
             zf.writestr(info, f.read_bytes())
 
