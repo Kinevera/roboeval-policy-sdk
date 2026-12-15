@@ -41,14 +41,18 @@ differences, all for `openarm-code-v1` only (the `openarm-v1` validators are unc
    check runs unless the caller passes limits. Passed limits must be a finite (16, 2) array
    with lo <= hi, otherwise `validate_action` raises `ValueError` (a harness fault, not a
    verdict). A spec with another joint set gets no fallback.
-2. The shared fields are stricter: `state` must be finite (`non_finite`), a ragged `state`
-   is `wrong_shape`, and the observation must be a `CodeObservation` (`bad_observation`).
+2. The shared fields are stricter: `state` must be finite (`non_finite`), `state` must be
+   exactly an `np.ndarray` and the observation must be a `CodeObservation`
+   (`bad_observation`). A list, tuple, masked array, other `ndarray` subclass, `__array__`
+   object or `memoryview` is refused, never coerced; a read-only or non-contiguous
+   `np.ndarray` is accepted. A ragged object array is `wrong_shape`.
 3. Hardening of the new fields: `depth`, `intrinsics` and `camera_to_base` values must be
    exactly `np.ndarray` (subclasses such as `np.ma.MaskedArray` and `np.matrix` are
    `bad_observation`), and extra camera keys of mixed types still give `bad_observation`.
    `images` keeps the `isinstance` check.
-4. `images` and the three new fields must be a `dict` (a `dict` subclass passes); any other
-   mapping gets `bad_observation`.
+4. `images` and the three new fields must be exactly a `dict`; any other mapping, including
+   an `OrderedDict`, a `defaultdict` or any `dict` subclass, gets `bad_observation`. The
+   validators never coerce, so a producer must send plain `dict`s and an `np.ndarray` state.
 
 ## Observation fields
 
@@ -62,7 +66,7 @@ keyed by camera name and holds exactly these four keys.
 | Field | Shape | dtype | Units | Frame or convention | Notes |
 |---|---|---|---|---|---|
 | `images` | (360, 640, 3) per camera | uint8 | pixel values | RGB | Same as openarm-v1. |
-| `state` | (16,) | float32 | rad (gripper: joint units) | joint order below | Same as openarm-v1. |
+| `state` | (16,) | float32 | rad (gripper: joint units) | joint order below | Same as openarm-v1; must be exactly an `np.ndarray`. |
 | `language` | n/a | str | n/a | n/a | Task instruction, non-empty. |
 | `depth` | (360, 640) per camera | float32 | metres | z-depth | Pixel-aligned with that camera's `images` entry. |
 | `intrinsics` | (3, 3) per camera | float64 | pixels | pinhole, no distortion | Matrix K for the 640x360 image. |
@@ -124,12 +128,12 @@ Checks run in this order: shared fields (images, state, language), then `depth`,
 
 | Verdict | When it fires |
 |---|---|
-| `wrong_shape` | An image, state, depth, K or T array, or an action, has the wrong shape (or a ragged state or action). |
+| `wrong_shape` | An image, state, depth, K or T array, or an action, has the wrong shape (or a ragged action, or a ragged object-array state). |
 | `wrong_dtype` | Wrong dtype. No coercion, except that an action may be any float dtype. |
 | `non_finite` | NaN or infinity in an action, state, depth, K or T. |
 | `joint_limit` | An action is outside the supplied joint limits. |
 | `missing_camera` | A camera is missing from `images`, `depth`, `intrinsics` or `camera_to_base` (the message names the field and the camera). |
-| `bad_observation` | A per-camera field (`images`, `depth`, `intrinsics`, `camera_to_base`) that is not a dict, an extra camera key in any dict, a value not an ndarray (for the new fields, not exactly `np.ndarray`), an observation that is not a `CodeObservation`, an empty or non-string `language`, a negative depth value, or a broken K rule or T rule above (the message names the field, the camera and the rule). |
+| `bad_observation` | A per-camera field (`images`, `depth`, `intrinsics`, `camera_to_base`) that is not exactly a `dict`, a `state` that is not exactly an `np.ndarray`, an extra camera key in any dict, a value not an ndarray (for the new fields, not exactly `np.ndarray`), an observation that is not a `CodeObservation`, an empty or non-string `language`, a negative depth value, or a broken K rule or T rule above (the message names the field, the camera and the rule). |
 | `deadline` | Runtime verdict from the SDK, not raised by the validators. |
 | `budget_exceeded` | Runtime verdict from the SDK, not raised by the validators. |
 | `load_timeout` | Runtime verdict from the SDK, not raised by the validators. |

@@ -25,8 +25,9 @@ Add a second Policy API, `openarm-code-v1`, next to the frozen one.
 - `run_contract_test` dispatches on the fixture's `policy_api`. `roboeval-sdk test` refuses a
   `--fixture` whose API differs from the bundle manifest's (exit 2), and an unsupported name is
   refused before the policy is built.
-- The stricter shared-field checks (finite state, ragged state, a `CodeObservation` instance) apply
-  to `openarm-code-v1` only; `openarm-v1` behaves as in 0.1.0.
+- The stricter shared-field checks (finite state, a `CodeObservation` instance, `state` exactly an
+  `np.ndarray`, the per-camera mappings exactly `dict`s) apply to `openarm-code-v1` only; the
+  validators never coerce, and `openarm-v1` behaves as in 0.1.0.
 - `BASE_FRAME = "arm_origin"`: the OpenArm v2 bimanual model's root frame.
 - `validate_action` falls back to the packaged joint-limits file when no limits are passed, for
   the OpenArm joint set only. The file does not exist yet, so the fallback is provisional.
