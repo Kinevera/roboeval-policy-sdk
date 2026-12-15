@@ -98,6 +98,44 @@ def test_spec_rejects_inconsistent_fields():
         dataclasses.replace(SMALL, joint_names=(JOINT_NAMES[0],) * 8)
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("camera_keys", ["front", "wrist_left"]),
+        ("camera_keys", ("front", 1)),
+        ("camera_keys", ("front", b"wrist_left")),
+        ("camera_keys", "front"),
+        ("joint_names", list(JOINT_NAMES[:8])),
+        ("joint_names", JOINT_NAMES[:7] + (7,)),
+        ("image_shape", [360, 640, 3]),
+        ("image_shape", (360.0, 640, 3)),
+        ("image_shape", (360, 640, True)),
+        ("image_shape", (360, 0, 3)),
+        ("image_shape", (360, -640, 3)),
+        ("image_shape", (np.int64(360), 640, 3)),
+        ("depth_shape", [360, 640]),
+        ("depth_shape", (360, "640")),
+        ("depth_shape", (True, 640)),
+        ("depth_shape", (0, 640)),
+        ("control_rate_hz", True),
+        ("control_rate_hz", 30.0),
+        ("control_rate_hz", "30"),
+        ("control_rate_hz", None),
+        ("control_rate_hz", np.int64(30)),
+        ("control_rate_hz", -1),
+    ],
+)
+def test_spec_refuses_a_wrong_value_at_construction_and_names_the_field(field, value):
+    with pytest.raises(ValueError, match=field):
+        dataclasses.replace(SMALL, **{field: value})
+
+
+def test_spec_constructs_the_shipped_spec_and_never_coerces():
+    assert dataclasses.replace(SMALL) == SMALL
+    assert type(OPENARM_CODE_V1.camera_keys) is tuple
+    assert type(OPENARM_CODE_V1.control_rate_hz) is int
+
+
 def test_module_imports_only_stdlib_numpy_and_the_sdk():
     from roboeval_policy_sdk.abi import registry
 
