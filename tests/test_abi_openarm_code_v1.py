@@ -164,6 +164,39 @@ def test_spec_refuses_a_wrong_layout_or_shape_length_and_names_the_field(field, 
         dataclasses.replace(SMALL, **{field: value})
 
 
+class _StrSubclass(str):
+    pass
+
+
+@pytest.mark.parametrize(
+    "layout",
+    [
+        (("", 7), ("left_gripper", 1)),
+        (("left_arm", 7), ("", 1)),
+        (("left_arm", 7), ("left_arm", 1)),
+    ],
+)
+def test_spec_refuses_an_empty_or_duplicate_segment_name_with_the_full_message(layout):
+    names = tuple(name for name, _ in layout)
+    with pytest.raises(ValueError) as caught:
+        dataclasses.replace(SMALL, state_layout=layout)
+    assert str(caught.value) == (
+        f"state_layout segment names must be non-empty and distinct, got {names!r}"
+    )
+
+
+@pytest.mark.parametrize("field", ["policy_api", "base_frame"])
+@pytest.mark.parametrize(
+    "value",
+    [None, "", b"openarm", 5, ["a"], _StrSubclass("openarm"), np.str_("openarm")],
+    ids=["none", "empty", "bytes", "int", "list", "str-subclass", "np-str"],
+)
+def test_spec_refuses_a_policy_api_or_base_frame_that_is_not_a_non_empty_str(field, value):
+    with pytest.raises(ValueError) as caught:
+        dataclasses.replace(SMALL, **{field: value})
+    assert str(caught.value) == f"{field} must be a non-empty str, got {value!r}"
+
+
 def test_spec_is_hashable_because_every_field_is_immutable():
     assert hash(SMALL) == hash(dataclasses.replace(SMALL))
     assert hash(OPENARM_CODE_V1) == hash(dataclasses.replace(OPENARM_CODE_V1))
