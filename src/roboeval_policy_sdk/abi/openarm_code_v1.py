@@ -275,12 +275,13 @@ def validate_observation(obs: CodeObservation, *, spec: ContractSpec = OPENARM_C
 
     Order: shared openarm-v1 fields, then depth, intrinsics, camera_to_base. ``spec`` names the
     cameras, shapes and state length (default: openarm-code-v1). The shared-field checks are
-    openarm-v1's, plus additions for openarm-code-v1 only: ``obs`` must be a
+    openarm-v1's, plus additions for openarm-code-v1 only: ``obs`` must be exactly a
     ``CodeObservation``, ``state`` must be exactly an ``np.ndarray`` and each per-camera mapping
     exactly a ``dict`` (``bad_observation``; nothing is coerced), and a non-finite state is
     ``non_finite``.
     """
-    if not isinstance(obs, CodeObservation):
+    # Exactly a CodeObservation: a subclass can answer attribute reads differently later.
+    if type(obs) is not CodeObservation:
         raise ContractViolation(
             Verdict.BAD_OBSERVATION,
             f"observation must be a CodeObservation, got {type(obs).__name__}",
