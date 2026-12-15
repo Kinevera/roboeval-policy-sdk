@@ -4,13 +4,17 @@ Mirrors the trusted evaluator's enforcement (same validators, same budget
 semantics) so local results predict scored-run behavior.
 
 Error attribution is two-tier and deliberate. Participant code — the factory,
-`reset`, `predict` — is wrapped so any exception becomes a typed verdict on the
-report. Everything else (fixture data, the validators, this module's own
+`reset`, `predict`, and the optional `verdict()` and `episode_report()` — is wrapped so any
+exception becomes a typed verdict on the report (for `verdict()` and `episode_report()`, a
+status instead). Everything else (fixture data, the validators, this module's own
 bookkeeping) is evaluator territory: a failure there propagates out of
 `run_contract_test` rather than being blamed on the policy.
 
 The fixture's `policy_api` selects the validators (see `abi.registry`); an unknown name is a
 tool error raised before the policy is built.
+
+The optional self-verdict and report are recorded as statuses on each episode and never
+become a verdict (see `contract/self_verdict.py`).
 """
 from __future__ import annotations
 
@@ -23,6 +27,7 @@ from collections.abc import Callable
 from roboeval_policy_sdk.abi.registry import PolicyApi, get_policy_api
 from roboeval_policy_sdk.contract.budgets import PROVISIONAL_BUDGETS, Budgets
 from roboeval_policy_sdk.contract.report import ContractReport, EpisodeResult
+from roboeval_policy_sdk.contract.self_verdict import VerdictProbe
 from roboeval_policy_sdk.errors import ContractViolation, Verdict
 from roboeval_policy_sdk.fixtures.format import EpisodeFixture, Fixture
 from roboeval_policy_sdk.injection import smart_call
@@ -104,17 +109,20 @@ def _run_episode(policy, index: int, ep: EpisodeFixture, budgets: Budgets,
     steps_done = 0
     verdict: Verdict | None = None
     error: str | None = None
+    probe = VerdictProbe(policy)
 
     # A reset that fails ends the episode before any step runs.
     try:
         smart_call(policy.reset, {"seed": ep.seed})
     except ContractViolation as exc:
-        return EpisodeResult(index=index, seed=ep.seed, steps_completed=0,
-                             verdict=exc.verdict, error=str(exc), compute_seconds=0.0)
+        return probe.finish(EpisodeResult(index=index, seed=ep.seed, steps_completed=0,
+                                          verdict=exc.verdict, error=str(exc),
+                                          compute_seconds=0.0))
     except Exception:  # noqa: BLE001 - reset is participant code
-        return EpisodeResult(index=index, seed=ep.seed, steps_completed=0,
-                             verdict=Verdict.POLICY_ERROR,
-                             error=traceback.format_exc(limit=-8), compute_seconds=0.0)
+        return probe.finish(EpisodeResult(index=index, seed=ep.seed, steps_completed=0,
+                                          verdict=Verdict.POLICY_ERROR,
+                                          error=traceback.format_exc(limit=-8),
+                                          compute_seconds=0.0))
 
     for step_idx, obs in enumerate(ep.steps):
         # Outside the participant-attributed region on purpose: a defective observation
@@ -130,6 +138,7 @@ def _run_episode(policy, index: int, ep: EpisodeFixture, budgets: Budgets,
         except Exception:  # noqa: BLE001 - any other predict failure is the policy's
             verdict, error = Verdict.POLICY_ERROR, traceback.format_exc(limit=-8)
             break
+        probe.poll(step_idx)  # verdict() is timed with predict; it never raises out of here
         dt = time.perf_counter() - t
         latencies_ms.append(dt * 1000.0)
         compute += dt
@@ -152,5 +161,5 @@ def _run_episode(policy, index: int, ep: EpisodeFixture, budgets: Budgets,
             break
         steps_done += 1
 
-    return EpisodeResult(index=index, seed=ep.seed, steps_completed=steps_done,
-                         verdict=verdict, error=error, compute_seconds=compute)
+    return probe.finish(EpisodeResult(index=index, seed=ep.seed, steps_completed=steps_done,
+                                      verdict=verdict, error=error, compute_seconds=compute))

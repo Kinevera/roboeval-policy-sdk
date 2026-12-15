@@ -10,7 +10,11 @@ import itertools
 import json
 import unicodedata
 
-from roboeval_policy_sdk.contract.report import PolicyReportStatus, PolicyVerdictStatus
+from roboeval_policy_sdk.contract.report import (
+    EpisodeResult,
+    PolicyReportStatus,
+    PolicyVerdictStatus,
+)
 
 #: Inclusive bound on an episode report: at most this many bytes of
 #: json.dumps(report, allow_nan=False) encoded as UTF-8.
@@ -56,3 +60,70 @@ def measure_report(report: object) -> tuple[PolicyReportStatus, int | None]:
     except Exception:  # noqa: BLE001 - TypeError, ValueError (NaN, cycles), RecursionError, ...
         return "not_json", None
     return ("too_large" if size > REPORT_LIMIT_BYTES else "ok"), size
+
+
+def call_episode_report(policy: object) -> tuple[PolicyReportStatus, int | None]:
+    """Call the policy's optional episode_report() once and classify the result. Never raises."""
+    try:
+        fn = getattr(policy, "episode_report", None)  # a raising property is the policy's error
+    except Exception:  # noqa: BLE001
+        return "error", None
+    if not callable(fn):
+        return "absent", None
+    try:
+        report = fn()
+    except Exception:  # noqa: BLE001 - a raising report is recorded, never a contract verdict
+        return "error", None
+    if report is None:
+        return "absent", None
+    return measure_report(report)
+
+
+class VerdictProbe:
+    """One episode's self-verdict: polled after each predict, final at the first non-None value.
+
+    Found by attribute, never by base class (ADR-0002), so plain and chunked policies, and
+    subclasses of the optional Policy base, are treated the same.
+    """
+
+    def __init__(self, policy: object) -> None:
+        self._policy = policy
+        self._settled = False
+        self.status: PolicyVerdictStatus = "absent"
+        self.verdict: dict[str, str] | None = None
+        self.step: int | None = None
+
+    def poll(self, step: int) -> None:
+        """Call verdict() once after predict `step`, unless already settled. Never raises."""
+        if self._settled:
+            return
+        try:
+            fn = getattr(self._policy, "verdict", None)
+        except Exception:  # noqa: BLE001
+            self._settle("error")
+            return
+        if not callable(fn):
+            self._settle("absent")
+            return
+        try:
+            value = fn()
+        except Exception:  # noqa: BLE001 - recorded, never a contract verdict
+            self._settle("error")
+            return
+        if value is None:
+            return
+        status, verdict = normalize_verdict(value)
+        self._settle(status, verdict, step if verdict is not None else None)
+
+    def _settle(self, status: PolicyVerdictStatus, verdict: dict[str, str] | None = None,
+                step: int | None = None) -> None:
+        self._settled = True
+        self.status, self.verdict, self.step = status, verdict, step
+
+    def finish(self, result: EpisodeResult) -> EpisodeResult:
+        """Record the self-verdict on `result`, then request the episode report (untimed)."""
+        result.policy_verdict = self.verdict
+        result.policy_verdict_step = self.step
+        result.policy_verdict_status = self.status
+        result.policy_report_status, result.policy_report_bytes = call_episode_report(self._policy)
+        return result
