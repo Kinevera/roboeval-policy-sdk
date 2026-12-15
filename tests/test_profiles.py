@@ -86,3 +86,20 @@ def test_cli_validate_accepts_the_numpy_profile(tmp_path):
     r = CliRunner().invoke(cli, ["validate", str(_bundle_naming(tmp_path, "numpy"))])
     assert r.exit_code == 0, r.output
     assert "OK: bundle is valid" in r.stdout
+
+
+def test_validator_rejects_an_unknown_profile_and_lists_the_known_ones(tmp_path):
+    from roboeval_policy_sdk.submission.validator import validate_bundle
+    issues = validate_bundle(_bundle_naming(tmp_path, "nope"))
+    assert [i.code for i in issues] == ["unknown_profile"]
+    assert "'nope'" in issues[0].message
+    for name in list_profiles():
+        assert name in issues[0].message
+    assert "numpy" in issues[0].message
+
+
+def test_cli_validate_rejects_an_unknown_profile(tmp_path):
+    r = CliRunner().invoke(cli, ["validate", str(_bundle_naming(tmp_path, "nope"))])
+    assert r.exit_code == 1
+    assert "[unknown_profile]" in r.stderr
+    assert r.stdout == ""
