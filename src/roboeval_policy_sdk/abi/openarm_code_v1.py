@@ -60,6 +60,17 @@ class ContractSpec:
     base_frame: str  # the frame of camera_to_base
 
     def __post_init__(self) -> None:
+        # Exact types, never coerced: a list, a bool or a numpy integer is refused here.
+        for field in ("camera_keys", "joint_names"):
+            value = getattr(self, field)
+            if type(value) is not tuple or not all(type(name) is str for name in value):
+                raise ValueError(f"{field} must be a tuple of str, got {value!r}")
+        for field in ("image_shape", "depth_shape"):
+            value = getattr(self, field)
+            if type(value) is not tuple or not all(type(n) is int and n > 0 for n in value):
+                raise ValueError(f"{field} must be a tuple of positive int, got {value!r}")
+        if type(self.control_rate_hz) is not int:
+            raise ValueError(f"control_rate_hz must be an int, got {self.control_rate_hz!r}")
         if not self.camera_keys or len(set(self.camera_keys)) != len(self.camera_keys):
             raise ValueError(f"camera_keys must be non-empty and distinct, got {self.camera_keys}")
         if not self.joint_names or len(set(self.joint_names)) != len(self.joint_names):
