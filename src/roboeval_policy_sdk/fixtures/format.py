@@ -4,6 +4,7 @@ See docs/fixture-format.md.
 """
 from __future__ import annotations
 
+import importlib
 import json
 import zipfile
 import zlib
@@ -19,6 +20,25 @@ from roboeval_policy_sdk.observation import CodeObservation, Observation
 
 # openarm-code-v1 per-camera members: (CodeObservation field, member-name suffix).
 _CODE_MEMBERS = (("depth", "depth"), ("intrinsics", "K"), ("camera_to_base", "T"))
+
+
+def _decompression_errors(import_module=importlib.import_module) -> tuple[type[Exception], ...]:
+    """Error types of the optional decompressors zipfile may use, for the ones that exist.
+
+    lzma can be missing from a build, and the Zstandard module exists only on Python 3.14 and
+    later; neither error derives from an error type caught elsewhere. ``import_module`` is a
+    parameter so a test can stand in for an interpreter that has or lacks them.
+    """
+    errors: list[type[Exception]] = []
+    for module, name in (("lzma", "LZMAError"), ("compression.zstd", "ZstdError")):
+        try:
+            errors.append(getattr(import_module(module), name))
+        except ImportError:
+            continue
+    return tuple(errors)
+
+
+_DECOMPRESSION_ERRORS = _decompression_errors()
 
 
 def _is_code_v1(policy_api: object) -> bool:
@@ -82,7 +102,8 @@ def load_fixture(path: str | Path) -> Fixture:
     # metadata (JSONDecodeError) all become one typed message instead of a numpy traceback.
     # So do the faults of reading one member: a corrupt deflate stream (zlib.error), a
     # compression method zipfile does not support (NotImplementedError) and an encrypted member
-    # (RuntimeError, zipfile's only signal for it).
+    # (RuntimeError, zipfile's only signal for it), and a corrupt LZMA or Zstandard member
+    # (their own error types, see _decompression_errors). bzip2 errors are OSError.
     try:
         with np.load(path, allow_pickle=False) as data:
             meta = json.loads(str(data["meta"][()]))
@@ -118,7 +139,7 @@ def load_fixture(path: str | Path) -> Fixture:
         return Fixture(meta["name"], meta["policy_api"], episodes)
     except (OSError, EOFError, ValueError, KeyError, TypeError, IndexError,
             zipfile.BadZipFile, json.JSONDecodeError, zlib.error, NotImplementedError,
-            RuntimeError) as exc:
+            RuntimeError, *_DECOMPRESSION_ERRORS) as exc:
         detail = str(exc)
         # numpy's fallback for a file that is not an .npz is to re-read it as a pickle, and it
         # says so. Fixtures are pickle-free by contract, so repeating that advice would point
