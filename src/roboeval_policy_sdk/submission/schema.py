@@ -24,7 +24,7 @@ class ResourceFile(BaseModel):
 class SubmissionManifest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     schema_version: Literal[1]
-    policy_api: Literal["openarm-v1"]
+    policy_api: Literal["openarm-v1", "openarm-code-v1"]
     entrypoint: str = Field(pattern=ENTRYPOINT_PATTERN)
     runtime_profile: str
     resources: list[ResourceFile] = []
