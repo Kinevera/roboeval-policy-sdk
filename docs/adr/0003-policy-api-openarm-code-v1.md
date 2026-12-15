@@ -32,9 +32,10 @@ Add a second Policy API, `openarm-code-v1`, next to the frozen one.
 - `validate_action` falls back to the packaged joint-limits file when no limits are passed, for
   the OpenArm joint set only. The file does not exist yet, so the fallback is provisional.
 - `ContractSpec`, `PolicyApi` and `DEPTH_INVALID` are public; `ContractSpec` and `PolicyApi` are
-  frozen dataclasses; `ContractSpec` checks its values at construction (tuples of `str`, positive
-  `int` shapes of the right length, a `state_layout` of `(str, positive int)` pairs, a depth shape
-  aligned with the image, a positive `int` control rate) and never coerces.
+  frozen dataclasses; `ContractSpec` checks its values at construction (tuples of non-empty
+  `str`, positive `int` shapes of the right length, a `state_layout` of `(str, positive int)`
+  pairs with non-empty, distinct names, a depth shape aligned with the image, a positive `int`
+  control rate, and a non-empty `str` for `policy_api` and `base_frame`) and never coerces.
 - The validator module was contributed under Apache-2.0 by its author.
 - `abi/openarm_code_v1.py` is frozen from the v0.2.0 tag, like `abi/openarm_v1.py`.
 
