@@ -1,0 +1,11 @@
+version: 2
+updates:
+  # The actions in .github/workflows are pinned by full commit SHA with a
+  # version comment; Dependabot keeps both up to date.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore"

@@ -41,6 +41,8 @@ carries the rules that must hold inside this repo.
 - TDD for behavior changes: failing test first, then the implementation.
 - Commit messages: conventional prefix (`feat:`, `fix:`, `style:`, `docs:`,
   `test:` for red test commits, `chore:` for version bumps).
+- Action pins in `.github/workflows` are updated by Dependabot pull requests
+  (`.github/dependabot.yml`), which must pass the same 7 checks as any change.
 
 ## Review protocol
 
