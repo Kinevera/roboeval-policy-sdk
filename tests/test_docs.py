@@ -9,7 +9,9 @@ from roboeval_policy_sdk.observation import CodeObservation
 
 ROOT = Path(__file__).parents[1]
 DOC = ROOT / "docs" / "openarm-code-v1.md"
-ABSOLUTE_PATH = re.compile(r"(^|[\s`(])(/home/|/mnt/|/root/|/Users/|[A-Z]:\\)")
+# Roots of machine-specific absolute paths, spelled in pieces so this file holds none itself.
+_ROOTS = "|".join(["/" + "home/", "/" + "mnt/", "/" + "root/", "/" + "Users/", r"[A-Z]:\\"])
+ABSOLUTE_PATH = re.compile(rf"(^|[\s`(])({_ROOTS})")
 
 
 def test_code_v1_doc_mentions_every_field_and_verdict():

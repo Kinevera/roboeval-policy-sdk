@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from roboeval_policy_sdk import ContractViolation, Observation, Verdict
+from roboeval_policy_sdk import ContractViolation, Verdict
 from roboeval_policy_sdk.contract import runner as runner_module
 from roboeval_policy_sdk.contract.budgets import Budgets
 from roboeval_policy_sdk.contract.runner import run_contract_test
@@ -312,6 +312,7 @@ def _counting_policy(closed):
 
 
 def test_observation_in_a_code_v1_fixture_propagates_out():
+    from roboeval_policy_sdk import Observation
     from tests._codev1 import make_code_fixture
 
     fx = make_code_fixture(1, 2)
