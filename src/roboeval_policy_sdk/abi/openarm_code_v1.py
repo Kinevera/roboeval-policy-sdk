@@ -61,12 +61,14 @@ class ContractSpec:
 
     def __post_init__(self) -> None:
         # Exact types, never coerced: a list, a bool or a numpy integer is refused here.
-        # policy_api and base_frame: exactly a non-empty str. state_layout segment names:
-        # non-empty and distinct.
+        # camera_keys and joint_names entries, policy_api and base_frame: exactly a non-empty
+        # str. state_layout segment names: non-empty and distinct.
         for field in ("camera_keys", "joint_names"):
             value = getattr(self, field)
             if type(value) is not tuple or not all(type(name) is str for name in value):
                 raise ValueError(f"{field} must be a tuple of str, got {value!r}")
+            if "" in value:
+                raise ValueError(f"{field} must not contain an empty name, got {value!r}")
         for field in ("image_shape", "depth_shape"):
             value = getattr(self, field)
             if type(value) is not tuple or not all(type(n) is int and n > 0 for n in value):
@@ -94,7 +96,9 @@ class ContractSpec:
             )
         names = tuple(name for name, _ in layout)
         if not all(names) or len(set(names)) != len(names):
-            raise ValueError(f"state_layout segment names must be non-empty and distinct, got {names!r}")
+            raise ValueError(
+                f"state_layout segment names must be non-empty and distinct, got {names!r}"
+            )
         for field in ("policy_api", "base_frame"):
             value = getattr(self, field)
             if type(value) is not str or not value:
