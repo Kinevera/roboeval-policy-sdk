@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
+from roboeval_policy_sdk.abi import openarm_v1
 from roboeval_policy_sdk.abi.openarm_v1 import (
     ACTION_DIM,
     CAMERA_KEYS,
@@ -17,11 +20,13 @@ from roboeval_policy_sdk.abi.openarm_v1 import (
     STATE_DIM,
     STATE_LAYOUT,
 )
+from roboeval_policy_sdk.errors import ContractViolation, Verdict
 
 __all__ = [
     "ACTION_DIM", "BASE_FRAME", "BASE_POLICY_API", "CAMERA_FRAME_CONVENTION", "CAMERA_KEYS",
     "CONTROL_RATE_HZ", "DEPTH_INVALID", "DEPTH_SHAPE", "IMAGE_SHAPE", "JOINT_NAMES",
     "OPENARM_CODE_V1", "POLICY_API", "STATE_DIM", "STATE_LAYOUT", "ContractSpec",
+    "validate_action",
 ]
 
 POLICY_API = "openarm-code-v1"
@@ -82,3 +87,72 @@ OPENARM_CODE_V1 = ContractSpec(
     control_rate_hz=CONTROL_RATE_HZ,
     base_frame=BASE_FRAME,
 )
+
+_LIMIT_TOLERANCE = 1e-6
+
+
+def _check_limits(joint_limits, spec: ContractSpec) -> np.ndarray:
+    try:
+        limits = np.asarray(joint_limits, dtype=np.float64)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f"joint_limits is not a numeric array: {exc}") from exc
+    if limits.shape != (spec.action_dim, 2):
+        raise ValueError(f"joint_limits must have shape ({spec.action_dim}, 2), got {limits.shape}")
+    if not np.all(np.isfinite(limits)):
+        raise ValueError("joint_limits contains NaN or infinite values")
+    if np.any(limits[:, 0] > limits[:, 1]):
+        raise ValueError("joint_limits has lo > hi for at least one joint")
+    return limits
+
+
+def validate_action(
+    action, joint_limits: np.ndarray | None = None, *, spec: ContractSpec = OPENARM_CODE_V1
+) -> np.ndarray:
+    """Validate one predicted action; return it cast to float32. No silent coercion.
+
+    Same checks and verdict order as the openarm-v1 action check. Limits are checked when
+    ``joint_limits`` is passed: a finite (``spec.action_dim``, 2) array with lo <= hi; anything
+    else raises ValueError (a harness fault, not a verdict). When it is None and ``spec`` has the
+    OpenArm joint set, the packaged limits file (``openarm_v1.load_joint_limits()``) is used; it
+    returns None while this SDK ships no limits file, so an evaluator must pass its own limits.
+    Another spec gets no fallback.
+    """
+    if joint_limits is not None:
+        limits = _check_limits(joint_limits, spec)
+    elif spec.joint_names == openarm_v1.JOINT_NAMES:
+        # Provisional (absent joint limits): the packaged file does not exist yet. Called
+        # through the module so a test can replace it.
+        packaged = openarm_v1.load_joint_limits()
+        limits = None if packaged is None else _check_limits(packaged, spec)
+    else:
+        limits = None
+    # Type-check first: np.asarray itself raises on a ragged sequence, and that raw numpy
+    # ValueError would escape the participant-attributed region as a harness fault.
+    try:
+        arr = np.asarray(action)
+    except (ValueError, TypeError) as exc:
+        raise ContractViolation(
+            Verdict.WRONG_SHAPE,
+            f"action is not a numeric array of shape ({spec.action_dim},): {exc}",
+        ) from exc
+    if arr.shape != (spec.action_dim,):
+        raise ContractViolation(
+            Verdict.WRONG_SHAPE, f"action must have shape ({spec.action_dim},), got {arr.shape}"
+        )
+    if not np.issubdtype(arr.dtype, np.floating):
+        raise ContractViolation(
+            Verdict.WRONG_DTYPE, f"action must be a floating dtype, got {arr.dtype}"
+        )
+    # Values beyond float32 range overflow to inf here; that is NON_FINITE, not a warning.
+    with np.errstate(all="ignore"):
+        arr = arr.astype(np.float32)
+        finite = np.all(np.isfinite(arr))
+    if not finite:
+        raise ContractViolation(Verdict.NON_FINITE, "action contains NaN or infinite values")
+    if limits is not None:
+        lo, hi = limits[:, 0] - _LIMIT_TOLERANCE, limits[:, 1] + _LIMIT_TOLERANCE
+        bad = np.where((arr < lo) | (arr > hi))[0]
+        if bad.size:
+            names = ", ".join(spec.joint_names[i] for i in bad[:4])
+            raise ContractViolation(Verdict.JOINT_LIMIT, f"action exceeds joint limits at: {names}")
+    return arr
