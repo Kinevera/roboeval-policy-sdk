@@ -7,12 +7,20 @@ from the participant's side of the trust boundary.
 ## Language
 
 **Policy API**:
-The versioned participant contract: the policy object shape (`reset`/`predict`/`close`) plus the Canonical Policy ABI, versioned per embodiment (first: `openarm-v1`), independent of this package's semver.
+The versioned participant contract: the policy object shape (`reset`/`predict`/`close`) plus the Canonical Policy ABI, versioned per embodiment (first: `openarm-v1`; second: `openarm-code-v1`), independent of this package's semver.
 _Avoid_: SDK package version, IPC protocol, RoboEval's internal plugin interface
 
 **Canonical Policy ABI**:
-The frozen observation/action contract of `openarm-v1`: images keyed `front`/`high_opposite`/`wrist_left`/`wrist_right` at 640×360 (W×H) HWC RGB uint8 — arrays of shape (360, 640, 3), state `float32[16]` grouped (left arm ×7, left gripper, right arm ×7, right gripper) in radians, action `float32[16]` absolute joint targets.
+The frozen observation/action contract of `openarm-v1` (`openarm-code-v1` extends it, see below; the action contract is shared): images keyed `front`/`high_opposite`/`wrist_left`/`wrist_right` at 640×360 (W×H) HWC RGB uint8 — arrays of shape (360, 640, 3), state `float32[16]` grouped (left arm ×7, left gripper, right arm ×7, right gripper) in radians, action `float32[16]` absolute joint targets.
 _Avoid_: raw simulator view, scene camera names, 18-wide interleaved state
+
+**Code observation**:
+The `openarm-code-v1` observation (`CodeObservation`): the openarm-v1 fields plus, per camera, `depth` (float32 metres, z-depth, `0.0` = no valid return), `intrinsics` (float64 pinhole K) and `camera_to_base` (float64, OpenCV camera frame to `BASE_FRAME`), sent on every observation.
+_Avoid_: depth frame, RGB-D observation, a subclass of `Observation`
+
+**Policy API registry**:
+`abi.registry`: the one table that maps a `policy_api` name to its observation class, validators, camera keys and synthetic fixture; every dispatch site uses it.
+_Avoid_: string comparisons on `policy_api` scattered through the code
 
 **Policy**:
 The participant-authored object (`entrypoint: policy:Policy`) with named-injected construction (`resources_dir`, `device`, `budgets`), per-episode `reset()`, single-action `predict(observation)`, and optional idempotent `close()`; subclassing the SDK's optional `Policy` base buys IDE and type-checker support, never required — duck typing is the contract.
@@ -75,3 +83,5 @@ _Avoid_: raw internal traceback, sanitized-into-uselessness error
 
 - "SDK version" vs "Policy API version": the package semver moves freely; `openarm-v1` is frozen. A submission pins `policy_api`, not the package version.
 - "ADR-000N" now names two sequences: this repo's `docs/adr/` (SDK-owned decisions, from 0001) and the RoboEval monorepo's (founding Policy API decisions 0002–0005; mirroring them here is deferred) — resolved: a bare ADR-000N means this repo; monorepo records are cited as "RoboEval monorepo ADR-000N".
+- "`openarm-v2`" is not a Policy API: the OpenArm v2 model is the robot both APIs describe; the APIs are `openarm-v1` and `openarm-code-v1`.
+- `BASE_FRAME` ("`arm_origin`") names the OpenArm v2 bimanual model's root frame, the frame `camera_to_base` maps into; it is one name for one frame, not a choice between names.
