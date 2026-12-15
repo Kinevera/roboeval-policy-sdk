@@ -80,7 +80,8 @@ images ship.
 ## Optional self-verdict and episode report
 
 A policy may also define two optional methods. Both are **claims** the policy makes about
-itself: the evaluator never uses them for success, and `PASS`/`FAIL` never depends on them. A
+itself: the evaluator never uses them for success, and `PASS`/`FAIL` never depends on what they return
+(their time counts like any other time the policy spends in a step). A
 missing method is fine; the optional `Policy` base class has no-op versions that return `None`.
 
 - `verdict()` returns `None` until the policy has decided, then
@@ -122,6 +123,8 @@ each episode: `  self-verdict: <outcome> at step <k>: <reason>` when the status 
 `measure_report`, `REPORT_LIMIT_BYTES`, `REASON_LIMIT_CHARS`).
 
 A 0.1.0 policy that already has an unrelated attribute named `verdict` or `episode_report` is now
-called by the contract test; the result is recorded as a status and never changes `PASS`/`FAIL`.
+called by the contract test; the call is recorded as a status and never decides `PASS`/`FAIL` by its
+return value, but a slow `verdict` is timed with `predict` and counts like any other time the policy
+spends in the step (it can end the episode with a deadline failure).
 
 Licensed under Apache-2.0.

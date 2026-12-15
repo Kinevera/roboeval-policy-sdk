@@ -38,7 +38,9 @@ status, never a `Verdict`.
 - **Reason.** Characters in Unicode categories Cc, Cs, Zl and Zp are removed, then the reason is
   cut to 512 characters (code points). Cs (lone surrogates) cannot be encoded as UTF-8 and crash a
   UTF-8 terminal; Zl and Zp are line breaks, so the CLI prints one line per episode. The stored
-  strings are exact `str` copies, and a participant's `str` subclass overrides never run.
+  strings are exact `str` copies, so a participant's `str` subclass never reaches the record; its
+  methods may still run on dict keys during the check (a key's `__eq__` does), and any exception
+  there becomes `malformed`.
 - **Report.** Requested once per episode, untimed, after the step loop, after an episode verdict
   and after a failed `reset()`, but not after a fixture or harness fault (which propagates). The
   bound is 1 048 576 bytes inclusive, measured as
@@ -65,8 +67,9 @@ status, never a `Verdict`.
 - The status strings and field names are now public, read by the evaluator and by participant
   tooling; changing them is a participant-visible change.
 - A 0.1.0 policy with an unrelated attribute named `verdict` or `episode_report` is now called by
-  the runner. The result is recorded as `malformed`, `error` or `not_json` and never affects
-  `PASS`/`FAIL`.
+  the runner. The result is recorded as `malformed`, `error` or `not_json` and never decides
+  `PASS`/`FAIL` by its return value. Its time counts like any other time the policy spends in the
+  step, so a slow one can end the episode with a deadline failure.
 - `PASS`/`FAIL` is the same with and without the methods for cheap methods, whatever they return
   or raise. The one intended exception is a slow `verdict()`, which counts toward the `predict`
   deadline.
