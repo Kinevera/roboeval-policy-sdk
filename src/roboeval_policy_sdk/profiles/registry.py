@@ -1,5 +1,9 @@
 """Runtime-profile registry (RoboEval monorepo ADR-0005). Pins/images freeze via the image-CI
-plan."""
+plan.
+
+``packages`` maps a distribution name to a PEP 440 specifier string: a range while the profile
+is unfrozen, an exact ``==`` pin once frozen.
+"""
 from __future__ import annotations
 
 import sys
