@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from roboeval_policy_sdk import ContractViolation, Verdict
+from roboeval_policy_sdk import ContractViolation, Observation, Verdict
 from roboeval_policy_sdk.abi import openarm_code_v1, openarm_v1
 from roboeval_policy_sdk.abi.openarm_code_v1 import (
     ACTION_DIM,
@@ -28,7 +28,10 @@ from roboeval_policy_sdk.abi.openarm_code_v1 import (
     STATE_LAYOUT,
     ContractSpec,
     validate_action,
+    validate_observation,
 )
+from roboeval_policy_sdk.observation import CodeObservation
+from tests._codev1 import make_code_observation
 
 # The one literal the frame name is pinned to; the name is a contract value.
 EXPECTED_BASE_FRAME = "arm_origin"
@@ -242,3 +245,376 @@ def test_limits_fallback_is_only_for_the_openarm_joint_set(monkeypatch):
 def test_passed_limits_are_checked_before_the_action():
     with pytest.raises(ValueError):
         validate_action(np.zeros(15, np.float32), joint_limits=np.zeros((1, 2)))
+
+
+# --- validate_observation ----------------------------------------------------------------
+
+V = Verdict
+
+
+def _k():
+    return np.array([[457.0, 0.0, 320.0], [0.0, 457.0, 180.0], [0.0, 0.0, 1.0]])
+
+
+def _t():
+    from tests._codev1 import camera_to_base
+    return camera_to_base()
+
+
+def _set(field, value, cam=None):
+    def mutate(o, camera):
+        getattr(o, field)[cam or camera] = value
+    return mutate
+
+
+def _delete(field):
+    def mutate(o, camera):
+        del getattr(o, field)[camera]
+    return mutate
+
+
+def _edit(field, fn):
+    def mutate(o, camera):
+        a = getattr(o, field)[camera].copy()
+        fn(a)
+        getattr(o, field)[camera] = a
+    return mutate
+
+
+def _item(idx, value):
+    def fn(a):
+        a[idx] = value
+    return fn
+
+
+def _flip_z_column(a):
+    a[:3, 2] = -a[:3, 2]
+
+
+def _masked(field):
+    def mutate(o, camera):
+        getattr(o, field)[camera] = np.ma.masked_array(getattr(o, field)[camera])
+    return mutate
+
+
+def _matrix(o, camera):
+    o.intrinsics[camera] = np.matrix(_k())
+
+
+_IMG = np.zeros((360, 640, 3), np.uint8)
+_DEPTH = np.zeros(DEPTH_SHAPE, np.float32)
+_NDA = "not an ndarray"
+_NF = "NaN or infinite"
+
+# (id, mutate(obs, camera), verdict, field word, rule word)
+CASES = [
+    ("images-missing", _delete("images"), V.MISSING_CAMERA, "images", "missing"),
+    ("depth-missing", _delete("depth"), V.MISSING_CAMERA, "depth", "missing"),
+    ("intrinsics-missing", _delete("intrinsics"), V.MISSING_CAMERA, "intrinsics", "missing"),
+    ("camera_to_base-missing", _delete("camera_to_base"), V.MISSING_CAMERA,
+     "camera_to_base", "missing"),
+    ("image-not-ndarray", _set("images", [[1.0]]), V.BAD_OBSERVATION, "image", _NDA),
+    ("depth-not-ndarray", _set("depth", [[1.0]]), V.BAD_OBSERVATION, "depth", _NDA),
+    ("intrinsics-not-ndarray", _set("intrinsics", [[1.0]]), V.BAD_OBSERVATION,
+     "intrinsics", _NDA),
+    ("camera_to_base-not-ndarray", _set("camera_to_base", [[1.0]]), V.BAD_OBSERVATION,
+     "camera_to_base", _NDA),
+    ("depth-masked", _masked("depth"), V.BAD_OBSERVATION, "depth", _NDA),
+    ("intrinsics-matrix", _matrix, V.BAD_OBSERVATION, "intrinsics", _NDA),
+    ("camera_to_base-masked", _masked("camera_to_base"), V.BAD_OBSERVATION,
+     "camera_to_base", _NDA),
+    ("image-shape", _set("images", np.zeros((10, 10, 3), np.uint8)), V.WRONG_SHAPE,
+     "image", "must be"),
+    ("depth-shape", _set("depth", np.zeros((10, 10), np.float32)), V.WRONG_SHAPE,
+     "depth", "must be"),
+    ("intrinsics-shape", _set("intrinsics", np.eye(4)), V.WRONG_SHAPE, "intrinsics", "must be"),
+    ("camera_to_base-shape", _set("camera_to_base", np.eye(3)), V.WRONG_SHAPE,
+     "camera_to_base", "must be"),
+    ("image-dtype", _set("images", np.zeros((360, 640, 3), np.float32)), V.WRONG_DTYPE,
+     "image", "got"),
+    ("depth-dtype", _set("depth", np.zeros(DEPTH_SHAPE, np.float64)), V.WRONG_DTYPE,
+     "depth", "got"),
+    ("intrinsics-dtype", _set("intrinsics", _k().astype(np.float32)), V.WRONG_DTYPE,
+     "intrinsics", "got"),
+    ("camera_to_base-dtype", _set("camera_to_base", _t().astype(np.float32)), V.WRONG_DTYPE,
+     "camera_to_base", "got"),
+    ("depth-nan", _edit("depth", _item((5, 5), np.nan)), V.NON_FINITE, "depth", _NF),
+    ("depth-inf", _edit("depth", _item((5, 5), np.inf)), V.NON_FINITE, "depth", _NF),
+    ("depth--inf", _edit("depth", _item((5, 5), -np.inf)), V.NON_FINITE, "depth", _NF),
+    ("K-nan", _edit("intrinsics", _item((0, 0), np.nan)), V.NON_FINITE, "intrinsics", _NF),
+    ("K-inf", _edit("intrinsics", _item((0, 0), np.inf)), V.NON_FINITE, "intrinsics", _NF),
+    ("T-nan", _edit("camera_to_base", _item((0, 3), np.nan)), V.NON_FINITE,
+     "camera_to_base", _NF),
+    ("T-inf", _edit("camera_to_base", _item((0, 3), np.inf)), V.NON_FINITE,
+     "camera_to_base", _NF),
+    ("depth-negative", _edit("depth", _item((5, 5), -0.1)), V.BAD_OBSERVATION,
+     "depth", "negative"),
+    ("K-fx", _edit("intrinsics", _item((0, 0), 0.0)), V.BAD_OBSERVATION, "intrinsics", "focal"),
+    ("K-fy", _edit("intrinsics", _item((1, 1), -1.0)), V.BAD_OBSERVATION, "intrinsics", "focal"),
+    ("K-K10", _edit("intrinsics", _item((1, 0), 0.1)), V.BAD_OBSERVATION,
+     "intrinsics", "pinhole"),
+    ("K-K20", _edit("intrinsics", _item((2, 0), 0.1)), V.BAD_OBSERVATION,
+     "intrinsics", "pinhole"),
+    ("K-K21", _edit("intrinsics", _item((2, 1), 0.1)), V.BAD_OBSERVATION,
+     "intrinsics", "pinhole"),
+    ("K-K22", _edit("intrinsics", _item((2, 2), 2.0)), V.BAD_OBSERVATION,
+     "intrinsics", "pinhole"),
+    ("K-skew", _edit("intrinsics", _item((0, 1), 0.5)), V.BAD_OBSERVATION, "intrinsics", "skew"),
+    ("K-cx-negative", _edit("intrinsics", _item((0, 2), -1.0)), V.BAD_OBSERVATION,
+     "intrinsics", "principal point"),
+    ("K-cx-large", _edit("intrinsics", _item((0, 2), 641.0)), V.BAD_OBSERVATION,
+     "intrinsics", "principal point"),
+    ("K-cy-negative", _edit("intrinsics", _item((1, 2), -1.0)), V.BAD_OBSERVATION,
+     "intrinsics", "principal point"),
+    ("K-cy-large", _edit("intrinsics", _item((1, 2), 361.0)), V.BAD_OBSERVATION,
+     "intrinsics", "principal point"),
+    ("T-last-row-33", _edit("camera_to_base", _item((3, 3), 2.0)), V.BAD_OBSERVATION,
+     "camera_to_base", "last row"),
+    ("T-last-row-30", _edit("camera_to_base", _item((3, 0), 0.5)), V.BAD_OBSERVATION,
+     "camera_to_base", "last row"),
+    ("T-orthonormal", _edit("camera_to_base", _item((0, 0), 1.5)), V.BAD_OBSERVATION,
+     "camera_to_base", "orthonormal"),
+    ("T-reflection", _edit("camera_to_base", _flip_z_column), V.BAD_OBSERVATION,
+     "camera_to_base", "determinant"),
+]
+
+
+def _violation(obs, **kw):
+    with pytest.raises(ContractViolation) as info:
+        validate_observation(obs, **kw)
+    return info.value
+
+
+def test_valid_observation_accepted():
+    assert validate_observation(make_code_observation()) is None
+
+
+def test_all_zero_depth_is_valid():
+    obs = make_code_observation()
+    obs.depth["front"] = np.zeros(DEPTH_SHAPE, np.float32)
+    validate_observation(obs)
+
+
+@pytest.mark.parametrize("camera", CAMERA_KEYS)
+@pytest.mark.parametrize(
+    ("mutate", "verdict", "field", "rule"), [pytest.param(*c[1:], id=c[0]) for c in CASES])
+def test_rule_violation_has_verdict_and_names_field_camera_rule(
+        mutate, verdict, field, rule, camera):
+    obs = make_code_observation()
+    mutate(obs, camera)
+    err = _violation(obs)
+    msg = str(err)
+    assert err.verdict is verdict
+    assert field in msg
+    assert repr(camera) in msg
+    assert rule in msg
+
+
+@pytest.mark.parametrize("field", ["images", "depth", "intrinsics", "camera_to_base"])
+def test_extra_camera_key_is_bad_observation_and_named(field):
+    obs = make_code_observation()
+    getattr(obs, field)["extra"] = getattr(obs, field)["front"]
+    err = _violation(obs)
+    assert err.verdict is V.BAD_OBSERVATION
+    assert field in str(err)
+    assert "'extra'" in str(err)
+    assert "unexpected camera keys" in str(err)
+
+
+@pytest.mark.parametrize("field", ["images", "depth"])
+def test_mixed_type_extra_keys_give_bad_observation(field):
+    obs = make_code_observation()
+    getattr(obs, field)[1] = getattr(obs, field)["front"]
+    getattr(obs, field)["x"] = getattr(obs, field)["front"]
+    assert _violation(obs).verdict is V.BAD_OBSERVATION
+
+
+@pytest.mark.parametrize("field", ["images", "depth", "intrinsics", "camera_to_base"])
+@pytest.mark.parametrize("bad", [None, [1, 2]], ids=["none", "list"])
+def test_observation_level_violation_names_field_and_rule(field, bad):
+    obs = make_code_observation()
+    setattr(obs, field, bad)
+    err = _violation(obs)
+    assert err.verdict is V.BAD_OBSERVATION
+    assert field in str(err)
+    assert "must be a dict" in str(err)
+
+
+def test_foreign_observation_types_are_bad_observation():
+    from dataclasses import dataclass
+
+    @dataclass
+    class V1Fields:
+        images: dict
+        state: np.ndarray
+        language: str
+
+    base = make_code_observation()
+    for foreign in (V1Fields(base.images, base.state, base.language),
+                    Observation(base.images, base.state, base.language)):
+        err = _violation(foreign)
+        assert err.verdict is V.BAD_OBSERVATION
+        assert "CodeObservation" in str(err)
+
+
+@pytest.mark.parametrize("bad", ["", 5], ids=["empty", "non-string"])
+def test_bad_language_is_bad_observation(bad):
+    obs = make_code_observation()
+    obs.language = bad
+    err = _violation(obs)
+    assert err.verdict is V.BAD_OBSERVATION
+    assert "language" in str(err)
+
+
+def test_shared_fields_are_checked_before_depth():
+    obs = make_code_observation()
+    obs.language = ""
+    del obs.depth["front"]
+    assert _violation(obs).verdict is V.BAD_OBSERVATION
+
+
+def test_depth_checked_before_intrinsics_before_transform():
+    obs = make_code_observation()
+    del obs.camera_to_base["front"]
+    obs.intrinsics["front"] = np.eye(3, dtype=np.float32)
+    obs.depth["front"] = np.zeros((1, 1), np.float32)
+    assert _violation(obs).verdict is V.WRONG_SHAPE
+    obs.depth["front"] = np.zeros(DEPTH_SHAPE, np.float32)
+    assert _violation(obs).verdict is V.WRONG_DTYPE
+
+
+def test_last_row_float_noise_accepted_and_1e6_rejected():
+    obs = make_code_observation()
+    t = _t()
+    t[3] = [1e-16, 0.0, 0.0, 1.0 - 1e-16]
+    obs.camera_to_base["front"] = t
+    validate_observation(obs)
+    t = _t()
+    t[3] = [1e-6, 0.0, 0.0, 1.0]
+    obs.camera_to_base["front"] = t
+    assert _violation(obs).verdict is V.BAD_OBSERVATION
+
+
+def test_huge_rotation_entries_give_bad_observation_without_warnings():
+    import warnings
+
+    obs = make_code_observation()
+    t = _t()
+    t[0, 0] = 1e200
+    obs.camera_to_base["front"] = t
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert _violation(obs).verdict is V.BAD_OBSERVATION
+
+
+@pytest.mark.parametrize(
+    ("idx", "value"), [((0, 2), 0.0), ((0, 2), 640.0), ((1, 2), 0.0), ((1, 2), 360.0)])
+def test_principal_point_boundaries_accepted(idx, value):
+    obs = make_code_observation()
+    k = _k()
+    k[idx] = value
+    obs.intrinsics["front"] = k
+    validate_observation(obs)
+
+
+@pytest.mark.parametrize(
+    ("idx", "value"), [((0, 2), -0.1), ((0, 2), 640.1), ((1, 2), -0.1), ((1, 2), 360.1)])
+def test_principal_point_just_outside_rejected(idx, value):
+    obs = make_code_observation()
+    k = _k()
+    k[idx] = value
+    obs.intrinsics["front"] = k
+    assert _violation(obs).verdict is V.BAD_OBSERVATION
+
+
+@pytest.mark.parametrize(("err", "ok"), [(5e-6, True), (1e-4, False)])
+def test_rotation_tolerance(err, ok):
+    obs = make_code_observation()
+    t = _t()
+    t[:3, :3] *= 1 + err / 2  # max |R^T R - I| is about err
+    obs.camera_to_base["front"] = t
+    if ok:
+        validate_observation(obs)
+    else:
+        assert _violation(obs).verdict is V.BAD_OBSERVATION
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+def test_non_finite_state_is_non_finite(bad):
+    obs = make_code_observation()
+    s = np.zeros(16, np.float32)
+    s[2] = bad
+    obs.state = s
+    assert _violation(obs).verdict is V.NON_FINITE
+
+
+def test_ragged_state_is_wrong_shape():
+    obs = make_code_observation()
+    obs.state = [[1.0, 2.0], [3.0]]
+    assert _violation(obs).verdict is V.WRONG_SHAPE
+
+
+def test_images_must_be_a_dict():
+    obs = make_code_observation()
+    obs.images = [1, 2]
+    err = _violation(obs)
+    assert err.verdict is V.BAD_OBSERVATION
+    assert "images" in str(err)
+
+
+def test_openarm_v1_validator_is_unchanged_by_the_new_api():
+    state = np.zeros(16, np.float32)
+    state[0] = np.nan
+    obs = Observation(
+        images={c: np.zeros((360, 640, 3), np.uint8) for c in CAMERA_KEYS},
+        state=state, language="x")
+    openarm_v1.validate_observation(obs)  # openarm-v1 does not check finiteness
+
+
+def _small_obs(keys=("front", "wrist_left"), state_dim=8) -> CodeObservation:
+    base = make_code_observation()
+    return CodeObservation(
+        images={c: base.images[c] for c in keys},
+        state=np.zeros(state_dim, np.float32),
+        language=base.language,
+        depth={c: base.depth[c] for c in keys},
+        intrinsics={c: base.intrinsics[c] for c in keys},
+        camera_to_base={c: base.camera_to_base[c] for c in keys},
+    )
+
+
+def test_validators_accept_a_smaller_spec():
+    validate_observation(_small_obs(), spec=SMALL)
+    out = validate_action(np.zeros(8, np.float32), np.tile([-1.0, 1.0], (8, 1)), spec=SMALL)
+    assert out.shape == (8,) and out.dtype == np.float32
+
+
+def test_a_smaller_spec_names_its_own_cameras_state_and_actions():
+    assert _violation(_small_obs(keys=("front",)), spec=SMALL).verdict is V.MISSING_CAMERA
+    three = ("front", "wrist_left", "wrist_right")
+    assert _violation(_small_obs(keys=three), spec=SMALL).verdict is V.BAD_OBSERVATION
+    assert _violation(_small_obs(state_dim=16), spec=SMALL).verdict is V.WRONG_SHAPE
+    with pytest.raises(ContractViolation) as err:
+        validate_action(np.zeros(16, np.float32), spec=SMALL)
+    assert err.value.verdict is V.WRONG_SHAPE
+    action = np.zeros(8, np.float32)
+    action[3] = 2.0
+    with pytest.raises(ContractViolation, match=JOINT_NAMES[3]) as err:
+        validate_action(action, np.tile([-1.0, 1.0], (8, 1)), spec=SMALL)
+    assert err.value.verdict is V.JOINT_LIMIT
+    with pytest.raises(ValueError, match=r"\(8, 2\)"):
+        validate_action(np.zeros(8, np.float32), np.zeros((16, 2)), spec=SMALL)
+
+
+def test_the_default_spec_rejects_a_smaller_robots_data():
+    assert _violation(_small_obs()).verdict is V.MISSING_CAMERA
+    with pytest.raises(ContractViolation) as err:
+        validate_action(np.zeros(8, np.float32))
+    assert err.value.verdict is V.WRONG_SHAPE
+
+
+def test_spec_is_keyword_only():
+    with pytest.raises(TypeError):
+        validate_action(np.zeros(16, np.float32), None, SMALL)  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        validate_observation(make_code_observation(), SMALL)  # type: ignore[misc]
