@@ -81,3 +81,49 @@ def test_cli_fail_is_unchanged_by_a_done_self_verdict(tmp_path):
     assert r.exit_code == 1, r.output
     assert "FAIL" in r.output and "wrong_shape" in r.output
     assert _sv_lines(r.output) == ["  self-verdict: done at step 0: sure"] * 2
+
+
+def _bundle(tmp_path, body):
+    bundle = tmp_path / "sub"
+    assert CliRunner().invoke(cli, ["init", str(bundle)]).exit_code == 0
+    (bundle / "policy.py").write_text(HEADER + body, encoding="utf-8")
+    return ["test", str(bundle), "--episodes", "1", "--steps", "2"]
+
+
+def test_cli_reason_the_stdout_encoding_cannot_represent_is_escaped_not_a_crash(tmp_path):
+    reason = "ok \U0001F600 café"
+    args = _bundle(tmp_path, GOOD_PREDICT + "    def verdict(self):\n"
+                   f"        return {{'outcome': 'done', 'reason': {reason!r}}}\n")
+    r = CliRunner(charset="cp1252").invoke(cli, args)
+    assert r.exception is None or isinstance(r.exception, SystemExit), r.exception
+    assert r.exit_code == 0 and r.output.splitlines()[-1] == "PASS"
+    assert _sv_lines(r.output) == ["  self-verdict: done at step 0: ok \\U0001f600 café"]
+    r = CliRunner().invoke(cli, args)  # a UTF-8 terminal shows it unchanged
+    assert r.exit_code == 0
+    assert _sv_lines(r.output) == [f"  self-verdict: done at step 0: {reason}"]
+
+
+def test_cli_reason_is_escaped_for_latin1_and_ascii_streams(tmp_path):
+    args = _bundle(tmp_path, GOOD_PREDICT + "    def verdict(self):\n"
+                   "        return {'outcome': 'done', 'reason': 'x \\U0001F600 \\u4e2d'}\n")
+    for charset in ("latin-1", "ascii"):
+        r = CliRunner(charset=charset).invoke(cli, args)
+        assert r.exit_code == 0 and r.output.splitlines()[-1] == "PASS", (charset, r.output)
+        assert _sv_lines(r.output) == ["  self-verdict: done at step 0: x \\U0001f600 \\u4e2d"]
+
+
+def test_cli_failing_run_with_unencodable_error_text_ends_with_fail_not_a_traceback(tmp_path):
+    args = _bundle(tmp_path, "    def predict(self, observation):\n"
+                   "        raise RuntimeError('boom \\U0001F600')\n")
+    r = CliRunner(charset="cp1252").invoke(cli, args)
+    assert r.exception is None or isinstance(r.exception, SystemExit), r.exception
+    assert r.exit_code == 1 and r.output.splitlines()[-1] == "FAIL"
+    assert "boom \\U0001f600" in r.output
+
+
+def test_cli_failing_run_with_a_lone_surrogate_in_the_error_ends_with_fail(tmp_path):
+    args = _bundle(tmp_path, "    def predict(self, observation):\n"
+                   "        raise RuntimeError('boom \\ud800')\n")
+    r = CliRunner().invoke(cli, args)
+    assert r.exception is None or isinstance(r.exception, SystemExit), r.exception
+    assert r.exit_code == 1 and r.output.splitlines()[-1] == "FAIL"
