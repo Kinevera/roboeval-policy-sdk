@@ -1,4 +1,7 @@
-"""On-disk fixture format: one compressed .npz per fixture, no pickle."""
+"""On-disk fixture format: one compressed .npz per fixture, no pickle.
+
+See docs/fixture-format.md.
+"""
 from __future__ import annotations
 
 import json
@@ -8,16 +11,26 @@ from pathlib import Path
 
 import numpy as np
 
+from roboeval_policy_sdk.abi import openarm_code_v1
 from roboeval_policy_sdk.abi.openarm_v1 import CAMERA_KEYS
 from roboeval_policy_sdk.errors import ParticipantVisibleError
-from roboeval_policy_sdk.observation import Observation
+from roboeval_policy_sdk.observation import CodeObservation, Observation
+
+# openarm-code-v1 per-camera members: (CodeObservation field, member-name suffix).
+_CODE_MEMBERS = (("depth", "depth"), ("intrinsics", "K"), ("camera_to_base", "T"))
+
+
+def _is_code_v1(policy_api: object) -> bool:
+    # A direct comparison, not the registry: an unknown policy_api must keep loading as
+    # Observation steps, as 0.1.0 did, and this module never imports abi.registry.
+    return policy_api == openarm_code_v1.POLICY_API
 
 
 @dataclass
 class EpisodeFixture:
     seed: int | None
     language: str
-    steps: list[Observation]
+    steps: list[Observation | CodeObservation]
 
 
 @dataclass
@@ -28,6 +41,14 @@ class Fixture:
 
 
 def save_fixture(fixture: Fixture, path: str | Path) -> None:
+    code = _is_code_v1(fixture.policy_api)
+    if code:
+        for ep in fixture.episodes:
+            for obs in ep.steps:
+                if type(obs) is not CodeObservation:
+                    raise TypeError(
+                        "an openarm-code-v1 fixture must hold CodeObservation steps, "
+                        f"got {type(obs).__name__}")
     arrays: dict[str, np.ndarray] = {}
     meta = {"name": fixture.name, "policy_api": fixture.policy_api, "episodes": []}
     for i, ep in enumerate(fixture.episodes):
@@ -36,6 +57,11 @@ def save_fixture(fixture: Fixture, path: str | Path) -> None:
         for cam in CAMERA_KEYS:
             arrays[f"ep{i}_{cam}"] = np.stack([o.images[cam] for o in ep.steps])
         arrays[f"ep{i}_state"] = np.stack([o.state for o in ep.steps])
+        if code:
+            for cam in CAMERA_KEYS:
+                for field, suffix in _CODE_MEMBERS:
+                    arrays[f"ep{i}_{cam}_{suffix}"] = np.stack(
+                        [getattr(o, field)[cam] for o in ep.steps])
     arrays["meta"] = np.array(json.dumps(meta))
     np.savez_compressed(path, **arrays)
 
@@ -54,14 +80,22 @@ def load_fixture(path: str | Path) -> Fixture:
                 # are copied so no returned frame is a view pinning a full stack in memory.
                 stacks = {cam: data[f"ep{i}_{cam}"] for cam in CAMERA_KEYS}
                 states = data[f"ep{i}_state"]
-                steps = [
-                    Observation(
-                        images={cam: stacks[cam][t].copy() for cam in CAMERA_KEYS},
-                        state=states[t].copy(),
-                        language=ep_meta["language"],
-                    )
-                    for t in range(ep_meta["n_steps"])
-                ]
+                code_stacks = {
+                    field: {cam: data[f"ep{i}_{cam}_{suffix}"] for cam in CAMERA_KEYS}
+                    for field, suffix in _CODE_MEMBERS
+                } if _is_code_v1(meta["policy_api"]) else None
+                steps: list[Observation | CodeObservation] = []
+                for t in range(ep_meta["n_steps"]):
+                    images = {cam: stacks[cam][t].copy() for cam in CAMERA_KEYS}
+                    if code_stacks is None:
+                        steps.append(Observation(
+                            images=images, state=states[t].copy(), language=ep_meta["language"]))
+                    else:
+                        steps.append(CodeObservation(
+                            images=images, state=states[t].copy(), language=ep_meta["language"],
+                            **{field: {cam: code_stacks[field][cam][t].copy()
+                                       for cam in CAMERA_KEYS}
+                               for field, _ in _CODE_MEMBERS}))
                 episodes.append(EpisodeFixture(ep_meta["seed"], ep_meta["language"], steps))
         return Fixture(meta["name"], meta["policy_api"], episodes)
     except (OSError, EOFError, ValueError, KeyError, zipfile.BadZipFile,
