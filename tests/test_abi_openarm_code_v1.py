@@ -197,6 +197,29 @@ def test_spec_refuses_a_policy_api_or_base_frame_that_is_not_a_non_empty_str(fie
     assert str(caught.value) == f"{field} must be a non-empty str, got {value!r}"
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("camera_keys", ("", "wrist_left")),
+        ("camera_keys", ("front", "")),
+        ("camera_keys", ("", "")),
+        ("joint_names", ("",) + JOINT_NAMES[1:8]),
+        ("joint_names", JOINT_NAMES[:7] + ("",)),
+    ],
+)
+def test_spec_refuses_an_empty_camera_key_or_joint_name_with_the_full_message(field, value):
+    with pytest.raises(ValueError) as caught:
+        dataclasses.replace(SMALL, **{field: value})
+    assert str(caught.value) == f"{field} must not contain an empty name, got {value!r}"
+
+
+def test_spec_accepts_a_whitespace_only_name_because_only_the_empty_str_is_empty():
+    # No normalisation: " " is a name. A segment name, a camera key and a joint name.
+    dataclasses.replace(SMALL, state_layout=((" ", 7), ("left_gripper", 1)))
+    dataclasses.replace(SMALL, camera_keys=(" ", "wrist_left"))
+    dataclasses.replace(SMALL, joint_names=(" ",) + JOINT_NAMES[1:8])
+
+
 def test_spec_is_hashable_because_every_field_is_immutable():
     assert hash(SMALL) == hash(dataclasses.replace(SMALL))
     assert hash(OPENARM_CODE_V1) == hash(dataclasses.replace(OPENARM_CODE_V1))
