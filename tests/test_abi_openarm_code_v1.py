@@ -765,3 +765,31 @@ def test_an_image_that_is_not_exactly_an_ndarray_is_bad_observation(kind, camera
     assert err.verdict is V.BAD_OBSERVATION
     assert "image" in str(err)
     assert repr(camera) in str(err)
+
+
+# --- the observation is exactly a CodeObservation -----------------------------------------------
+
+
+class _SubObservation(CodeObservation):
+    pass
+
+
+class _Flip(CodeObservation):
+    """Answers `state` with the real array for the validator's reads and a list afterwards."""
+
+    def __getattribute__(self, name):
+        if name == "state":
+            reads = object.__getattribute__(self, "__dict__").setdefault("_reads", [0])
+            reads[0] += 1
+            real = object.__getattribute__(self, "__dict__")["state"]
+            return real if reads[0] <= 8 else [0.0] * 16
+        return object.__getattribute__(self, name)
+
+
+@pytest.mark.parametrize("cls", [_SubObservation, _Flip], ids=["subclass", "flip"])
+def test_a_subclass_of_code_observation_is_refused(cls):
+    base = make_code_observation()
+    obs = cls(**{f.name: getattr(base, f.name) for f in dataclasses.fields(CodeObservation)})
+    err = _violation(obs)
+    assert err.verdict is V.BAD_OBSERVATION
+    assert str(err) == f"observation must be a CodeObservation, got {cls.__name__}"
