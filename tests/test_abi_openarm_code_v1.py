@@ -395,6 +395,7 @@ def test_all_zero_depth_is_valid():
     validate_observation(obs)
 
 
+@pytest.mark.filterwarnings("ignore::PendingDeprecationWarning")  # the np.matrix case
 @pytest.mark.parametrize("camera", CAMERA_KEYS)
 @pytest.mark.parametrize(
     ("mutate", "verdict", "field", "rule"), [pytest.param(*c[1:], id=c[0]) for c in CASES])
