@@ -43,10 +43,14 @@ class ContractReport:
     episodes: list[EpisodeResult] = field(default_factory=list)
     latencies_ms: list[float] = field(default_factory=list)
     peak_rss_mb: float = 0.0
+    # close() is teardown, so an Exception from it is ignored; a SystemExit from it is not.
+    close_verdict: Verdict | None = None
+    close_error: str | None = None
 
     @property
     def passed(self) -> bool:
-        return self.load_verdict is None and all(e.verdict is None for e in self.episodes)
+        return (self.load_verdict is None and self.close_verdict is None
+                and all(e.verdict is None for e in self.episodes))
 
     def latency_percentiles(self) -> dict[str, float]:
         if not self.latencies_ms:

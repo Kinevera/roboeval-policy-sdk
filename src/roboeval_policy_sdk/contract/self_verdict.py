@@ -2,7 +2,9 @@
 
 Both are claims the policy makes about itself. The contract runner records them on each
 EpisodeResult, and nothing here ever produces a contract Verdict or changes PASS/FAIL. Every
-function in this module catches the policy's exceptions and turns them into a status.
+function in this module catches the policy's exceptions and turns them into a status. The one
+thing it re-raises is a `SystemExit` from `VerdictProbe` (recorded as "error" first): that is
+the runner's to attribute, and the public helpers here never hide an exit request.
 """
 from __future__ import annotations
 
@@ -63,7 +65,7 @@ def measure_report(report: object) -> tuple[PolicyReportStatus, int | None]:
 
 
 def call_episode_report(policy: object) -> tuple[PolicyReportStatus, int | None]:
-    """Call the policy's optional episode_report() once and classify the result. Never raises."""
+    """Call the policy's optional episode_report() once and classify the result. Never raises an Exception."""
     try:
         fn = getattr(policy, "episode_report", None)  # a raising property is the policy's error
     except Exception:  # noqa: BLE001
@@ -94,7 +96,18 @@ class VerdictProbe:
         self.step: int | None = None
 
     def poll(self, step: int) -> None:
-        """Call verdict() once after predict `step`, unless already settled. Never raises."""
+        """Call verdict() once after predict `step`, unless already settled.
+
+        Never raises an Exception. A SystemExit (from the call, the lookup, or participant code
+        run while checking the value) is recorded as status "error" and re-raised for the runner.
+        """
+        try:
+            self._poll(step)
+        except SystemExit:
+            self._settle("error")
+            raise
+
+    def _poll(self, step: int) -> None:
         if self._settled:
             return
         try:
@@ -121,9 +134,16 @@ class VerdictProbe:
         self.status, self.verdict, self.step = status, verdict, step
 
     def finish(self, result: EpisodeResult) -> EpisodeResult:
-        """Record the self-verdict on `result`, then request the episode report (untimed)."""
+        """Record the self-verdict on `result`, then request the episode report (untimed).
+
+        A SystemExit from the report is recorded as status "error" and re-raised for the runner.
+        """
         result.policy_verdict = self.verdict
         result.policy_verdict_step = self.step
         result.policy_verdict_status = self.status
-        result.policy_report_status, result.policy_report_bytes = call_episode_report(self._policy)
+        try:
+            result.policy_report_status, result.policy_report_bytes = call_episode_report(self._policy)
+        except SystemExit:
+            result.policy_report_status, result.policy_report_bytes = "error", None
+            raise
         return result

@@ -46,7 +46,7 @@ def load_entrypoint(code_dir: str | Path, entrypoint: str):
     sys.path.insert(0, str(code_dir))
     try:
         spec.loader.exec_module(module)
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:  # a module-level sys.exit() is a failed import too
         raise ContractViolation(
             Verdict.BAD_ENTRYPOINT, f"entrypoint module failed to import: {exc!r}") from exc
     finally:

@@ -156,6 +156,10 @@ def test(bundle: Path, fixture_path, episodes, steps, device, image_mode):
             click.echo(_for_stdout(f"  {ep.error.splitlines()[-1]}"))
         for line in _self_verdict_lines(ep):
             click.echo(_for_stdout(line))
+    if report.close_verdict is not None:
+        click.echo(f"close failed: {report.close_verdict.value}")
+        if report.close_error:
+            click.echo(_for_stdout(f"  {report.close_error.splitlines()[-1]}"))
     click.echo("PASS" if report.passed else "FAIL")
     raise SystemExit(0 if report.passed else 1)
 
