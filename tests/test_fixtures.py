@@ -105,3 +105,247 @@ def test_load_reads_each_stack_once_and_returns_unpinned_arrays(tmp_path, monkey
     for obs in loaded.episodes[0].steps:
         assert obs.state.base is None
         assert all(img.base is None for img in obs.images.values())
+
+
+# ---------------------------------------------------------------------------------------
+# openarm-code-v1 fixture members (issue #4)
+# ---------------------------------------------------------------------------------------
+import json
+
+from roboeval_policy_sdk.abi import openarm_code_v1 as code_abi
+from roboeval_policy_sdk.fixtures.format import EpisodeFixture, Fixture
+from roboeval_policy_sdk.observation import CodeObservation, Observation
+from tests import _codev1
+
+_CAMS = code_abi.CAMERA_KEYS
+
+
+def _random_code_step(rng, language):
+    depth = {}
+    for c in _CAMS:
+        d = rng.uniform(0.3, 3.0, code_abi.DEPTH_SHAPE).astype(np.float32)
+        d[:8, :] = code_abi.DEPTH_INVALID
+        depth[c] = d
+    k = {}
+    t = {}
+    for c in _CAMS:
+        kk = _codev1.intrinsics()
+        kk[0, 0] = kk[1, 1] = rng.uniform(300.0, 600.0)
+        k[c] = kk
+        tt = _codev1.camera_to_base()
+        tt[:3, 3] = rng.uniform(-1.0, 1.0, 3)
+        t[c] = tt
+    step = CodeObservation(
+        images={c: rng.integers(0, 256, (360, 640, 3), dtype=np.uint8) for c in _CAMS},
+        state=rng.uniform(-0.5, 0.5, 16).astype(np.float32),
+        language=language, depth=depth, intrinsics=k, camera_to_base=t)
+    code_abi.validate_observation(step)
+    return step
+
+
+def _random_code_fixture(n_episodes=2, n_steps=2, seed=0):
+    rng = np.random.default_rng(seed)
+    episodes = []
+    for e in range(n_episodes):
+        lang = f"episode {e} language"
+        episodes.append(EpisodeFixture(
+            seed=100 + e, language=lang,
+            steps=[_random_code_step(rng, lang) for _ in range(n_steps)]))
+    return Fixture(name="rt-code", policy_api="openarm-code-v1", episodes=episodes)
+
+
+def _assert_same(a, b, dtype_expected):
+    assert type(a) is np.ndarray
+    assert a.dtype == b.dtype == dtype_expected
+    assert np.array_equal(a, b)
+
+
+def test_code_v1_round_trip_keeps_arrays_and_dtypes(tmp_path):
+    fx = _random_code_fixture(2, 2)
+    path = tmp_path / "fx.npz"
+    save_fixture(fx, path)
+    loaded = load_fixture(path)
+    assert loaded.name == fx.name and loaded.policy_api == fx.policy_api
+    assert len(loaded.episodes) == 2
+    for want_ep, got_ep in zip(fx.episodes, loaded.episodes, strict=True):
+        assert got_ep.seed == want_ep.seed and got_ep.language == want_ep.language
+        assert len(got_ep.steps) == len(want_ep.steps) == 2
+        for want, got in zip(want_ep.steps, got_ep.steps, strict=True):
+            assert type(got) is CodeObservation
+            assert got.language == want.language
+            _assert_same(got.state, want.state, np.float32)
+            for c in _CAMS:
+                _assert_same(got.images[c], want.images[c], np.uint8)
+                _assert_same(got.depth[c], want.depth[c], np.float32)
+                _assert_same(got.intrinsics[c], want.intrinsics[c], np.float64)
+                _assert_same(got.camera_to_base[c], want.camera_to_base[c], np.float64)
+            code_abi.validate_observation(got)
+
+
+def test_openarm_v1_round_trip_keeps_arrays_and_dtypes(tmp_path):
+    fx = make_synthetic_fixture(2, 2, seed=1)
+    path = tmp_path / "fx.npz"
+    save_fixture(fx, path)
+    loaded = load_fixture(path)
+    assert loaded.policy_api == "openarm-v1"
+    for want_ep, got_ep in zip(fx.episodes, loaded.episodes, strict=True):
+        assert len(got_ep.steps) == 2
+        for want, got in zip(want_ep.steps, got_ep.steps, strict=True):
+            assert type(got) is Observation
+            _assert_same(got.state, want.state, np.float32)
+            for c in abi.CAMERA_KEYS:
+                _assert_same(got.images[c], want.images[c], np.uint8)
+
+
+def test_openarm_v1_save_writes_exactly_the_0_1_0_members(tmp_path):
+    path = tmp_path / "fx.npz"
+    save_fixture(make_synthetic_fixture(1, 1), path)
+    with np.load(path, allow_pickle=False) as data:
+        assert sorted(data.files) == sorted(
+            ["meta", "ep0_front", "ep0_high_opposite", "ep0_wrist_left", "ep0_wrist_right",
+             "ep0_state"])
+
+
+def test_a_0_1_0_fixture_still_loads_as_observations(tmp_path):
+    path = tmp_path / "old.npz"
+    rng = np.random.default_rng(5)
+    lang = "Pack one required item into the carton and leave it stable."
+    meta = {"name": "old", "policy_api": "openarm-v1",
+            "episodes": [{"seed": 3, "language": lang, "n_steps": 2}]}
+    imgs = {c: rng.integers(0, 256, (2, 360, 640, 3), dtype=np.uint8) for c in abi.CAMERA_KEYS}
+    state = rng.uniform(-0.5, 0.5, (2, 16)).astype(np.float32)
+    np.savez_compressed(
+        path, meta=np.array(json.dumps(meta)),
+        ep0_front=imgs["front"], ep0_high_opposite=imgs["high_opposite"],
+        ep0_wrist_left=imgs["wrist_left"], ep0_wrist_right=imgs["wrist_right"],
+        ep0_state=state)
+    loaded = load_fixture(path)
+    assert loaded.name == "old" and loaded.policy_api == "openarm-v1"
+    assert loaded.episodes[0].seed == 3
+    steps = loaded.episodes[0].steps
+    assert len(steps) == 2
+    for t, obs in enumerate(steps):
+        assert type(obs) is Observation
+        assert np.array_equal(obs.state, state[t])
+        for c in abi.CAMERA_KEYS:
+            assert np.array_equal(obs.images[c], imgs[c][t])
+        abi.validate_observation(obs)
+
+
+def test_code_v1_save_writes_exactly_eighteen_members_per_episode(tmp_path):
+    path = tmp_path / "fx.npz"
+    save_fixture(_random_code_fixture(1, 1), path)
+    expected = {"meta", "ep0_state"}
+    for c in _CAMS:
+        expected |= {f"ep0_{c}", f"ep0_{c}_depth", f"ep0_{c}_K", f"ep0_{c}_T"}
+    with np.load(path, allow_pickle=False) as data:
+        assert len(data.files) == 18
+        assert set(data.files) == expected
+
+
+def test_code_v1_fixture_is_pickle_free(tmp_path):
+    path = tmp_path / "fx.npz"
+    save_fixture(_random_code_fixture(1, 1), path)
+    with np.load(path, allow_pickle=False) as data:
+        for name in data.files:
+            assert data[name].dtype != object, name
+
+
+def _rewrite(path, drop=(), meta=None, extra=None):
+    with np.load(path, allow_pickle=False) as data:
+        members = {k: data[k] for k in data.files}
+    for key in drop:
+        del members[key]
+    if meta is not None:
+        members["meta"] = np.array(json.dumps(meta))
+    members.update(extra or {})
+    np.savez_compressed(path, **members)
+
+
+def _read_meta(path):
+    with np.load(path, allow_pickle=False) as data:
+        return json.loads(str(data["meta"][()]))
+
+
+@pytest.mark.parametrize("suffix", ["_depth", "_K", "_T"])
+def test_missing_code_v1_member_is_unreadable_fixture(tmp_path, suffix):
+    path = tmp_path / "fx.npz"
+    save_fixture(_random_code_fixture(1, 1), path)
+    _rewrite(path, drop=[f"ep0_wrist_left{suffix}"])
+    with pytest.raises(ParticipantVisibleError) as exc:
+        load_fixture(path)
+    msg = str(exc.value)
+    assert msg.startswith("unreadable fixture:")
+    assert f"ep0_wrist_left{suffix}" in msg
+    assert "pickle" not in msg
+
+
+def test_unknown_members_and_meta_keys_are_ignored(tmp_path):
+    fx = _random_code_fixture(1, 1)
+    path = tmp_path / "fx.npz"
+    save_fixture(fx, path)
+    meta = _read_meta(path)
+    meta["layout_id"] = "x"
+    meta["recorded_steps"] = 4
+    meta["episodes"][0]["layout_id"] = "y"
+    _rewrite(path, meta=meta, extra={"extra_member": np.arange(3)})
+    loaded = load_fixture(path)
+    got = loaded.episodes[0].steps[0]
+    want = fx.episodes[0].steps[0]
+    assert np.array_equal(got.state, want.state)
+    for c in _CAMS:
+        assert np.array_equal(got.depth[c], want.depth[c])
+
+
+def test_code_v1_depth_is_returned_as_stored(tmp_path):
+    fx = _random_code_fixture(1, 1)
+    fx.episodes[0].steps[0].depth["front"][100, 100] = np.inf
+    path = tmp_path / "fx.npz"
+    save_fixture(fx, path)
+    got = load_fixture(path).episodes[0].steps[0]
+    assert got.depth["front"][100, 100] == np.inf
+    with pytest.raises(code_abi.ContractViolation) as exc:
+        code_abi.validate_observation(got)
+    assert exc.value.verdict.value == "non_finite"
+
+
+def test_save_refuses_non_code_observations_for_a_code_v1_fixture(tmp_path):
+    base = make_synthetic_fixture(1, 1)
+    fx = Fixture("bad", "openarm-code-v1", base.episodes)
+    path = tmp_path / "fx.npz"
+    with pytest.raises(TypeError, match="CodeObservation"):
+        save_fixture(fx, path)
+    assert not path.exists()
+
+
+def test_load_returns_unpinned_code_v1_arrays(tmp_path, monkeypatch):
+    path = tmp_path / "fx.npz"
+    save_fixture(_random_code_fixture(1, 2), path)
+    reads: dict[str, int] = {}
+    real_load = np.load
+
+    class _CountingNpz:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *exc):
+            return self._inner.__exit__(*exc)
+
+        def __getitem__(self, key):
+            reads[key] = reads.get(key, 0) + 1
+            return self._inner[key]
+
+    monkeypatch.setattr(np, "load", lambda *a, **kw: _CountingNpz(real_load(*a, **kw)))
+    loaded = load_fixture(path)
+    monkeypatch.undo()
+    assert max(reads.values()) == 1, reads
+    assert len(reads) == 18
+    for obs in loaded.episodes[0].steps:
+        assert obs.state.base is None
+        for c in _CAMS:
+            for field in (obs.images, obs.depth, obs.intrinsics, obs.camera_to_base):
+                assert type(field[c]) is np.ndarray and field[c].base is None
