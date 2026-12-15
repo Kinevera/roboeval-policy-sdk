@@ -130,6 +130,44 @@ def test_spec_refuses_a_wrong_value_at_construction_and_names_the_field(field, v
         dataclasses.replace(SMALL, **{field: value})
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("state_layout", [("left_arm", 7), ("left_gripper", 1)]),
+        ("state_layout", [["left_arm", 7], ["left_gripper", 1]]),
+        ("state_layout", None),
+        ("state_layout", "left_arm"),
+        ("state_layout", (("left_arm", "7"), ("left_gripper", 1))),
+        ("state_layout", (("left_arm", 7.0), ("left_gripper", 1))),
+        ("state_layout", (("left_arm", True), ("left_gripper", 7))),
+        ("state_layout", (("left_arm", np.int64(7)), ("left_gripper", 1))),
+        ("state_layout", (("left_arm", 9), ("left_gripper", -1))),
+        ("state_layout", (("left_arm", 8), ("left_gripper", 0))),
+        ("state_layout", ((1, 7), ("left_gripper", 1))),
+        ("state_layout", (("left_arm", 7, 0), ("left_gripper", 1))),
+        ("state_layout", (("left_arm",), ("left_gripper", 1))),
+        ("state_layout", ("left_arm", "left_gripper")),
+        ("image_shape", (360, 640)),
+        ("image_shape", (360, 640, 3, 1)),
+        ("image_shape", ()),
+        ("image_shape", (360, 640, 4)),
+        ("depth_shape", (360,)),
+        ("depth_shape", (360, 640, 1)),
+        ("depth_shape", ()),
+        ("depth_shape", (180, 320)),
+        ("depth_shape", (360, 641)),
+    ],
+)
+def test_spec_refuses_a_wrong_layout_or_shape_length_and_names_the_field(field, value):
+    with pytest.raises(ValueError, match=field):
+        dataclasses.replace(SMALL, **{field: value})
+
+
+def test_spec_is_hashable_because_every_field_is_immutable():
+    assert hash(SMALL) == hash(dataclasses.replace(SMALL))
+    assert hash(OPENARM_CODE_V1) == hash(dataclasses.replace(OPENARM_CODE_V1))
+
+
 def test_spec_constructs_the_shipped_spec_and_never_coerces():
     assert dataclasses.replace(SMALL) == SMALL
     assert type(OPENARM_CODE_V1.camera_keys) is tuple
