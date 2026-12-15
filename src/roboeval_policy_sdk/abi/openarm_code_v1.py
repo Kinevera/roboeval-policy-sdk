@@ -199,12 +199,11 @@ def _check_array(
     value,
     shape: tuple[int, ...],
     dtype: type[np.generic],
-    exact_type: bool = False,
 ) -> np.ndarray:
     """Common type, shape, dtype and finiteness checks for a per-camera array."""
     # Before .shape: a list would otherwise surface as a bare AttributeError.
-    # exact_type rejects subclasses (np.ma.MaskedArray, np.matrix) that change array semantics.
-    if (type(value) is not np.ndarray) if exact_type else (not isinstance(value, np.ndarray)):
+    # Exactly an ndarray: a subclass (np.ma.MaskedArray, np.matrix) changes array semantics.
+    if type(value) is not np.ndarray:
         raise ContractViolation(
             Verdict.BAD_OBSERVATION,
             f"{field} {key!r} must be exactly an np.ndarray, got {type(value).__name__}",
@@ -231,7 +230,7 @@ def _check_finite(field: str, key: str, value: np.ndarray) -> None:
 def _validate_depth(depth: dict, spec: ContractSpec) -> None:
     _check_keys("depth", depth, spec)
     for key in spec.camera_keys:
-        d = _check_array("depth", key, depth[key], spec.depth_shape, np.float32, True)
+        d = _check_array("depth", key, depth[key], spec.depth_shape, np.float32)
         _check_finite("depth", key, d)
         if np.any(d < 0):
             raise ContractViolation(
@@ -244,7 +243,7 @@ def _validate_intrinsics(intrinsics: dict, spec: ContractSpec) -> None:
     _check_keys("intrinsics", intrinsics, spec)
     width, height = spec.depth_shape[1], spec.depth_shape[0]
     for key in spec.camera_keys:
-        k = _check_array("intrinsics", key, intrinsics[key], _INTRINSICS_SHAPE, np.float64, True)
+        k = _check_array("intrinsics", key, intrinsics[key], _INTRINSICS_SHAPE, np.float64)
         _check_finite("intrinsics", key, k)
 
         def bad(problem: str, key: str = key) -> ContractViolation:
@@ -265,7 +264,7 @@ def _validate_intrinsics(intrinsics: dict, spec: ContractSpec) -> None:
 def _validate_camera_to_base(transforms: dict, spec: ContractSpec) -> None:
     _check_keys("camera_to_base", transforms, spec)
     for key in spec.camera_keys:
-        t = _check_array("camera_to_base", key, transforms[key], _TRANSFORM_SHAPE, np.float64, True)
+        t = _check_array("camera_to_base", key, transforms[key], _TRANSFORM_SHAPE, np.float64)
         _check_finite("camera_to_base", key, t)
 
         def bad(problem: str, key: str = key) -> ContractViolation:
@@ -302,21 +301,15 @@ def validate_observation(obs: CodeObservation, *, spec: ContractSpec = OPENARM_C
         )
     _check_keys("images", obs.images, spec)
     for key in spec.camera_keys:
-        _check_array("image", key, obs.images[key], spec.image_shape, np.uint8, True)
-    # Exactly an ndarray, checked before np.asarray reads it: a list, a masked array or any
-    # object with __array__ would otherwise reach the policy as it is.
+        _check_array("image", key, obs.images[key], spec.image_shape, np.uint8)
+    # Exactly an ndarray: a list, a masked array or any object with __array__ would otherwise
+    # reach the policy as it is. Nothing is converted, so ``state`` is the array itself.
     if type(obs.state) is not np.ndarray:
         raise ContractViolation(
             Verdict.BAD_OBSERVATION,
             f"state must be exactly an np.ndarray, got {type(obs.state).__name__}",
         )
-    try:
-        state = np.asarray(obs.state)
-    except (ValueError, TypeError) as exc:
-        raise ContractViolation(
-            Verdict.WRONG_SHAPE,
-            f"state is not a numeric array of shape ({spec.state_dim},): {exc}",
-        ) from exc
+    state = obs.state
     if state.shape != (spec.state_dim,):
         raise ContractViolation(
             Verdict.WRONG_SHAPE, f"state must have shape ({spec.state_dim},), got {state.shape}"
