@@ -511,3 +511,66 @@ def test_non_integer_n_steps_is_unreadable_fixture(tmp_path, bad):
     with pytest.raises(ParticipantVisibleError) as exc:
         load_fixture(path)
     assert str(exc.value).startswith("unreadable fixture:")
+
+
+# --- The on-disk member names are the format's wire contract. ----------------------------
+# These two tests spell the member names out as literals: nothing here goes through the
+# package's own name table, so a swap of the suffixes on both sides cannot hide.
+
+def test_load_puts_each_literal_member_into_its_field(tmp_path):
+    """A code-v1 file written by hand: `_K` is intrinsics, `_T` is camera_to_base."""
+    path = tmp_path / "hand.npz"
+    lang = "hand written"
+    meta = {"name": "hand", "policy_api": "openarm-code-v1",
+            "episodes": [{"seed": 1, "language": lang, "n_steps": 2}]}
+    members = {"meta": np.array(json.dumps(meta)),
+               "ep0_state": np.full((2, 16), 0.25, np.float32)}
+    expected = {}
+    for ci, cam in enumerate(("front", "high_opposite", "wrist_left", "wrist_right")):
+        base = 10.0 * (ci + 1)
+        k = np.stack([np.full((3, 3), base + 1.0 + s) for s in range(2)])
+        t = np.stack([np.full((4, 4), base + 5.0 + s) for s in range(2)])
+        depth = np.stack([np.full((360, 640), base + 7.0 + s, np.float32) for s in range(2)])
+        img = np.stack([np.full((360, 640, 3), ci * 2 + s, np.uint8) for s in range(2)])
+        members[f"ep0_{cam}"] = img
+        members[f"ep0_{cam}_depth"] = depth
+        members[f"ep0_{cam}_K"] = k
+        members[f"ep0_{cam}_T"] = t
+        expected[cam] = (img, depth, k, t)
+    np.savez_compressed(path, **members)
+
+    loaded = load_fixture(path)
+    assert loaded.policy_api == "openarm-code-v1"
+    steps = loaded.episodes[0].steps
+    assert len(steps) == 2
+    for s, obs in enumerate(steps):
+        assert type(obs) is CodeObservation
+        assert np.array_equal(obs.state, members["ep0_state"][s])
+        for cam, (img, depth, k, t) in expected.items():
+            assert np.array_equal(obs.images[cam], img[s])
+            assert np.array_equal(obs.depth[cam], depth[s])
+            assert np.array_equal(obs.intrinsics[cam], k[s])
+            assert obs.intrinsics[cam].shape == (3, 3)
+            assert np.array_equal(obs.camera_to_base[cam], t[s])
+            assert obs.camera_to_base[cam].shape == (4, 4)
+
+
+def test_save_writes_each_field_under_its_literal_member_name(tmp_path):
+    """Open a saved code-v1 file with plain numpy: `_K` holds the intrinsics, `_T` the pose."""
+    path = tmp_path / "saved.npz"
+    fx = _random_code_fixture(1, 3, seed=11)
+    save_fixture(fx, path)
+    steps = fx.episodes[0].steps
+    with np.load(path, allow_pickle=False) as data:
+        for cam in ("front", "high_opposite", "wrist_left", "wrist_right"):
+            assert data[f"ep0_{cam}_K"].shape == (3, 3, 3)
+            assert data[f"ep0_{cam}_T"].shape == (3, 4, 4)
+            assert data[f"ep0_{cam}_depth"].shape == (3, 360, 640)
+            assert np.array_equal(
+                data[f"ep0_{cam}_K"], np.stack([o.intrinsics[cam] for o in steps]))
+            assert np.array_equal(
+                data[f"ep0_{cam}_T"], np.stack([o.camera_to_base[cam] for o in steps]))
+            assert np.array_equal(
+                data[f"ep0_{cam}_depth"], np.stack([o.depth[cam] for o in steps]))
+            assert np.array_equal(
+                data[f"ep0_{cam}"], np.stack([o.images[cam] for o in steps]))
