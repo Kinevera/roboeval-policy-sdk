@@ -621,3 +621,131 @@ def test_spec_is_keyword_only():
         validate_action(np.zeros(16, np.float32), None, SMALL)  # type: ignore[misc]
     with pytest.raises(TypeError):
         validate_observation(make_code_observation(), SMALL)  # type: ignore[misc]
+
+
+# --- openarm-code-v1 takes a plain ndarray state and plain dict mappings (no coercion) -------------
+
+
+class _ArrayLike:
+    """Not an ndarray, but np.asarray reads it through __array__."""
+
+    def __array__(self, dtype=None, copy=None):
+        return np.zeros(16, np.float32)
+
+
+class _SubArray(np.ndarray):
+    pass
+
+
+def _state_masked():
+    return np.ma.masked_array(np.zeros(16, np.float32))
+
+
+def _state_subclass():
+    return np.zeros(16, np.float32).view(_SubArray)
+
+
+STATE_REFUSED = {
+    "list": lambda: [0.0] * 16,
+    "tuple": lambda: tuple([0.0] * 16),
+    "list-of-float32": lambda: [np.float32(0.0)] * 16,
+    "masked": _state_masked,
+    "subclass": _state_subclass,
+    "array-like": _ArrayLike,
+    "memoryview": lambda: memoryview(np.zeros(16, np.float32)),
+}
+
+
+@pytest.mark.parametrize("make", STATE_REFUSED.values(), ids=STATE_REFUSED.keys())
+def test_state_that_is_not_exactly_an_ndarray_is_bad_observation(make):
+    obs = make_code_observation()
+    obs.state = make()
+    err = _violation(obs)
+    assert err.verdict is V.BAD_OBSERVATION
+    assert "state" in str(err)
+    assert type(obs.state).__name__ in str(err)
+
+
+def _read_only_state():
+    s = np.zeros(16, np.float32)
+    s.setflags(write=False)
+    return s
+
+
+def _non_contiguous_state():
+    return np.zeros(32, np.float32)[::2]
+
+
+@pytest.mark.parametrize("make", [_read_only_state, _non_contiguous_state],
+                         ids=["read-only", "non-contiguous"])
+def test_an_exact_ndarray_state_stays_accepted_when_read_only_or_strided(make):
+    obs = make_code_observation()
+    obs.state = make()
+    assert validate_observation(obs) is None
+
+
+def test_the_state_type_is_checked_before_its_shape_and_dtype():
+    obs = make_code_observation()
+    obs.state = [1, 2, 3]
+    assert _violation(obs).verdict is V.BAD_OBSERVATION
+
+
+@pytest.mark.parametrize("make", [lambda: np.zeros(15, np.float32), lambda: np.zeros(16)],
+                         ids=["shape", "dtype"])
+def test_state_shape_and_dtype_checks_are_unchanged(make):
+    obs = make_code_observation()
+    obs.state = make()
+    assert _violation(obs).verdict in (V.WRONG_SHAPE, V.WRONG_DTYPE)
+
+
+class _HideIter(dict):
+    """A dict whose __iter__ hides the 'extra' key the validator would otherwise refuse."""
+
+    def __iter__(self):
+        return iter([k for k in dict.__iter__(self) if k != "extra"])
+
+
+class _Lying(dict):
+    def __getitem__(self, key):
+        return dict.__getitem__(self, key)
+
+    def __contains__(self, key):
+        return True
+
+
+def _ordered(d):
+    from collections import OrderedDict
+    return OrderedDict(d)
+
+
+def _default(d):
+    from collections import defaultdict
+    return defaultdict(None, d)
+
+
+MAPPING_REFUSED = {
+    "OrderedDict": _ordered,
+    "defaultdict": _default,
+    "dict-subclass": lambda d: _Lying(d),
+    "hidden-key-subclass": lambda d: _HideIter(d, extra=d["front"]),
+}
+
+
+@pytest.mark.parametrize("make", MAPPING_REFUSED.values(), ids=MAPPING_REFUSED.keys())
+@pytest.mark.parametrize("field", ["images", "depth", "intrinsics", "camera_to_base"])
+def test_a_mapping_that_is_not_exactly_a_dict_is_bad_observation(field, make):
+    obs = make_code_observation()
+    mapping = make(getattr(obs, field))
+    setattr(obs, field, mapping)
+    err = _violation(obs)
+    assert err.verdict is V.BAD_OBSERVATION
+    assert field in str(err)
+    assert "must be a dict" in str(err)
+    assert type(mapping).__name__ in str(err)
+
+
+def test_a_plain_dict_is_still_accepted_for_every_mapping():
+    obs = make_code_observation()
+    for field in ("images", "depth", "intrinsics", "camera_to_base"):
+        assert type(getattr(obs, field)) is dict
+    assert validate_observation(obs) is None

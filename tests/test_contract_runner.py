@@ -362,3 +362,30 @@ def test_openarm_v1_fixture_still_uses_the_openarm_v1_validator():
     state[0] = np.nan
     fx.episodes[0].steps[0].state = state  # openarm-v1 does not check finiteness
     assert run_contract_test(lambda: GoodPolicy(), fx).passed
+
+
+def test_code_v1_observation_type_refusals_have_plain_and_chunked_parity():
+    from collections import OrderedDict
+
+    from roboeval_policy_sdk import ChunkedPolicy
+    from tests._codev1 import make_code_fixture
+
+    class Chunked(ChunkedPolicy):
+        def predict_chunk(self, observation):
+            return np.zeros((2, 16), np.float32)
+
+    def refused(factory, mutate):
+        fx = make_code_fixture(1, 2)
+        mutate(fx.episodes[0].steps[0])
+        with pytest.raises(ContractViolation) as exc:
+            run_contract_test(factory, fx)
+        return exc.value.verdict
+
+    def list_state(o):
+        o.state = [0.0] * 16
+
+    def ordered_depth(o):
+        o.depth = OrderedDict(o.depth)
+
+    for mutate in (list_state, ordered_depth):
+        assert refused(GoodPolicy, mutate) is refused(Chunked, mutate) is Verdict.BAD_OBSERVATION
