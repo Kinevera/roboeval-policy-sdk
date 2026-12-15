@@ -220,6 +220,75 @@ def test_spec_accepts_a_whitespace_only_name_because_only_the_empty_str_is_empty
     dataclasses.replace(SMALL, joint_names=(" ",) + JOINT_NAMES[1:8])
 
 
+_J = JOINT_NAMES
+
+# Every adjacent pair of checks in ContractSpec.__post_init__, in their order. Each row builds a
+# spec wrong in two fields at once; the message of the EARLIER check must win, so moving any
+# check past its neighbour changes a result.
+_ORDER = [
+    ("1 camera_keys type, 2 camera_keys empty",
+     {"camera_keys": ("", 5)},
+     "camera_keys must be a tuple of str, got ('', 5)"),
+    ("2 camera_keys empty, 3 joint_names type",
+     {"camera_keys": ("", "x"), "joint_names": list(_J[:8])},
+     "camera_keys must not contain an empty name, got ('', 'x')"),
+    ("3 joint_names type, 4 joint_names empty",
+     {"joint_names": _J[:6] + ("", 5)},
+     f"joint_names must be a tuple of str, got {_J[:6] + ('', 5)!r}"),
+    ("4 joint_names empty, 5 image_shape type",
+     {"joint_names": _J[:7] + ("",), "image_shape": [360, 640, 3]},
+     f"joint_names must not contain an empty name, got {_J[:7] + ('',)!r}"),
+    ("5 image_shape type, 6 depth_shape type",
+     {"image_shape": [360, 640, 3], "depth_shape": [360, 640]},
+     "image_shape must be a tuple of positive int, got [360, 640, 3]"),
+    ("6 depth_shape type, 7 image_shape length",
+     {"depth_shape": [360, 640], "image_shape": (360, 640)},
+     "depth_shape must be a tuple of positive int, got [360, 640]"),
+    ("7 image_shape length, 8 depth_shape length",
+     {"image_shape": (360, 640), "depth_shape": (360,)},
+     "image_shape must be (height, width, 3), got (360, 640)"),
+    ("8 depth_shape length, 9 depth equals image",
+     {"depth_shape": (360, 640, 1)},
+     "depth_shape must be (height, width), got (360, 640, 1)"),
+    ("9 depth equals image, 10 state_layout shape",
+     {"depth_shape": (180, 320), "state_layout": [("left_arm", 8)]},
+     "depth_shape must equal the image's (height, width) (360, 640), got (180, 320)"),
+    ("10 state_layout shape, 11 segment names",
+     {"state_layout": (("", 0),)},
+     "state_layout must be a tuple of (str, positive int) pairs, got (('', 0),)"),
+    ("11 segment names, 12 policy_api",
+     {"state_layout": (("a", 7), ("a", 1)), "policy_api": ""},
+     "state_layout segment names must be non-empty and distinct, got ('a', 'a')"),
+    ("12 policy_api, 13 base_frame",
+     {"policy_api": None, "base_frame": ""},
+     "policy_api must be a non-empty str, got None"),
+    ("13 base_frame, 14 control_rate_hz type",
+     {"base_frame": "", "control_rate_hz": None},
+     "base_frame must be a non-empty str, got ''"),
+    ("14 control_rate_hz type, 15 camera_keys distinct",
+     {"control_rate_hz": 1.5, "camera_keys": ("front", "front")},
+     "control_rate_hz must be an int, got 1.5"),
+    ("15 camera_keys distinct, 16 joint_names distinct",
+     {"camera_keys": ("front", "front"), "joint_names": (_J[0],) * 8},
+     "camera_keys must be non-empty and distinct, got ('front', 'front')"),
+    ("16 joint_names distinct, 17 coverage",
+     {"joint_names": (_J[0],) * 2},
+     f"joint_names must be non-empty and distinct, got {(_J[0],) * 2}"),
+    ("17 coverage, 18 control_rate_hz at least 1",
+     {"state_layout": (("left_arm", 7),), "control_rate_hz": 0},
+     "state_layout must cover every joint in joint_names exactly once"),
+]
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"), [row[1:] for row in _ORDER], ids=[row[0] for row in _ORDER]
+)
+def test_spec_checks_run_in_a_fixed_order_across_fields(changes, message):
+    with pytest.raises(ValueError) as caught:
+        dataclasses.replace(SMALL, **changes)
+    assert str(caught.value) == message
+
+
 def test_spec_is_hashable_because_every_field_is_immutable():
     assert hash(SMALL) == hash(dataclasses.replace(SMALL))
     assert hash(OPENARM_CODE_V1) == hash(dataclasses.replace(OPENARM_CODE_V1))
