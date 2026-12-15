@@ -4,7 +4,7 @@ import json
 import numpy as np
 import pytest
 
-from roboeval_policy_sdk import Verdict
+from roboeval_policy_sdk import ChunkedPolicy, Policy, Verdict
 from roboeval_policy_sdk.contract.report import (
     POLICY_REPORT_STATUSES,
     POLICY_VERDICT_STATUSES,
@@ -179,3 +179,12 @@ for _ in range(100_000):
 ])
 def test_measure_report_refuses_non_json(report):
     assert measure_report(report) == ("not_json", None)
+
+
+@pytest.mark.parametrize("cls", [Policy, ChunkedPolicy])
+def test_policy_base_verdict_and_report_are_none(cls):
+    p = cls()
+    assert p.verdict() is None
+    assert p.episode_report() is None
+    p.reset(seed=1)
+    assert p.verdict() is None and p.episode_report() is None
