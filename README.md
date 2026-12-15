@@ -21,6 +21,10 @@ later.
   Actions are unchanged. The field definitions, rules and verdicts are in
   [docs/openarm-code-v1.md](docs/openarm-code-v1.md).
 
+Fixtures for both APIs share one format, described in
+[docs/fixture-format.md](docs/fixture-format.md); `roboeval-sdk test --fixture` refuses a
+fixture of the other Policy API (exit 2).
+
 The bundle directory is on `sys.path` only while the entry module executes;
 modules it imports then (and submodules of packages it imported) still resolve
 later. Threads are allowed. The contract test times only `predict`; compute a
@@ -50,8 +54,8 @@ roboeval-sdk package . --out dist  # build the code.zip + SHA256SUMS you submit
 ```
 
 `test` takes `--fixture PATH` for a recorded `.npz` fixture (the default is a
-synthetic one, sized by `--episodes` and `--steps`; for `openarm-code-v1` see
-`docs/openarm-code-v1.md`, `test` cannot run that API yet) and `--device` (default
+synthetic one for the bundle's Policy API, sized by `--episodes` and `--steps`) and
+`--device` (default
 `cpu`). It reports load time, predict-latency percentiles, peak RSS, and one
 line per episode carrying the typed verdict when an episode ends early — the
 same validators and budget semantics the graders apply. `--image`, which runs

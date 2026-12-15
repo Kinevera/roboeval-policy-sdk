@@ -47,7 +47,7 @@ The local replay of a fixture through a policy under compute budgets (`roboeval-
 _Avoid_: simulator smoke test, cloud preflight
 
 **Fixture**:
-A recorded or synthetic sequence of canonical observations (single `.npz`, no pickle) used by the Contract Test.
+A recorded or synthetic sequence of observations of one Policy API (single `.npz`, no pickle; `openarm-code-v1` fixtures add per-camera depth, K and T members) used by the Contract Test.
 _Avoid_: benchmark episode, hidden evaluation data
 
 **Budgets**:
@@ -86,6 +86,7 @@ _Avoid_: raw internal traceback, sanitized-into-uselessness error
 - "`openarm-v2`" is not a Policy API: the OpenArm v2 model is the robot both APIs describe; the APIs are `openarm-v1` and `openarm-code-v1`.
 - `BASE_FRAME` ("`arm_origin`") names the OpenArm v2 bimanual model's root frame, the frame `camera_to_base` maps into; it is one name for one frame, not a choice between names.
 - Profile pins vs ranges: unfrozen profiles may hold ranges, frozen profiles hold exact pins (owner, 2026-12-15); RoboEval monorepo ADR-0005's "exact pins" describes frozen profiles.
+- Fixture strictness (owner, 2026-12-15): extra fixture members and meta keys are ignored; a member's leading axis must equal its episode's `n_steps` (else `unreadable fixture`); there is no size cap, sizes are documented in `docs/fixture-format.md`.
 
 ## Recorded decisions
 
