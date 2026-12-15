@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -79,6 +80,9 @@ def load_fixture(path: str | Path) -> Fixture:
     # Corruption is a tool-level fault the participant must be able to read: truncation
     # (BadZipFile), an empty file (EOFError), a missing array (KeyError) and unparsable
     # metadata (JSONDecodeError) all become one typed message instead of a numpy traceback.
+    # So do the faults of reading one member: a corrupt deflate stream (zlib.error), a
+    # compression method zipfile does not support (NotImplementedError) and an encrypted member
+    # (RuntimeError, zipfile's only signal for it).
     try:
         with np.load(path, allow_pickle=False) as data:
             meta = json.loads(str(data["meta"][()]))
@@ -113,7 +117,8 @@ def load_fixture(path: str | Path) -> Fixture:
                 episodes.append(EpisodeFixture(ep_meta["seed"], ep_meta["language"], steps))
         return Fixture(meta["name"], meta["policy_api"], episodes)
     except (OSError, EOFError, ValueError, KeyError, TypeError, IndexError,
-            zipfile.BadZipFile, json.JSONDecodeError) as exc:
+            zipfile.BadZipFile, json.JSONDecodeError, zlib.error, NotImplementedError,
+            RuntimeError) as exc:
         detail = str(exc)
         # numpy's fallback for a file that is not an .npz is to re-read it as a pickle, and it
         # says so. Fixtures are pickle-free by contract, so repeating that advice would point
