@@ -634,13 +634,64 @@ def _undecodable(tmp_path, kind):
         _patch_member_headers(path, "ep0_front_depth.npy", method=99)
     elif kind == "encrypted_member":
         _patch_member_headers(path, "ep0_front_depth.npy", flag=1)
+    elif kind in ("lzma_bad_properties", "lzma_corrupt_body"):
+        _recompress_lzma(path, "ep0_state.npy")
+        raw = bytearray(path.read_bytes())
+        start, _ = _member_data_span(bytes(raw), path, "ep0_state.npy")
+        if kind == "lzma_bad_properties":
+            raw[start + 4] = 0xFF  # a properties byte >= 225 is always refused
+        else:
+            raw[start + 12:start + 52] = b"\xff" * 40
+        path.write_bytes(bytes(raw))
     return path
 
 
-@pytest.mark.parametrize("kind", ["corrupt_deflate", "unsupported_method", "encrypted_member"])
+def _recompress_lzma(path, member):
+    """Rewrite the archive with one member compressed by LZMA, all others as they were."""
+    import zipfile
+
+    with zipfile.ZipFile(path) as z:
+        parts = {n: z.read(n) for n in z.namelist()}
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
+        for name, data in parts.items():
+            z.writestr(name, data, compress_type=(
+                zipfile.ZIP_LZMA if name == member else zipfile.ZIP_STORED))
+
+
+_UNDECODABLE = ["corrupt_deflate", "unsupported_method", "encrypted_member",
+                "lzma_bad_properties", "lzma_corrupt_body"]
+
+
+@pytest.mark.parametrize("kind", _UNDECODABLE)
 def test_an_undecodable_member_is_an_unreadable_fixture(tmp_path, kind):
     path = _undecodable(tmp_path, kind)
     with pytest.raises(ParticipantVisibleError) as exc:
         load_fixture(path)
     assert str(exc.value).startswith("unreadable fixture:")
     assert "allow_pickle" not in str(exc.value)
+
+
+def test_decompression_errors_include_the_optional_libraries_that_exist():
+    import importlib
+    import types
+
+    from roboeval_policy_sdk.fixtures.format import _decompression_errors
+
+    class FakeError(Exception):
+        pass
+
+    def importer(have):
+        def _import(name):
+            if name not in have:
+                raise ImportError(name)
+            return have[name]
+        return _import
+
+    zstd = types.SimpleNamespace(ZstdError=FakeError)
+    assert _decompression_errors(importer({})) == ()
+    assert _decompression_errors(importer({"compression.zstd": zstd})) == (FakeError,)
+    both = _decompression_errors(importer(
+        {"compression.zstd": zstd, "lzma": importlib.import_module("lzma")}))
+    import lzma
+    assert both == (lzma.LZMAError, FakeError)
+    assert lzma.LZMAError in _decompression_errors()

@@ -441,7 +441,8 @@ def test_test_reports_infinite_depth_in_a_fixture_as_a_tool_error(tmp_path):
     assert "Traceback" not in r.output + r.stderr
 
 
-@pytest.mark.parametrize("kind", ["corrupt_deflate", "unsupported_method", "encrypted_member"])
+@pytest.mark.parametrize("kind", ["corrupt_deflate", "unsupported_method", "encrypted_member",
+                                  "lzma_bad_properties", "lzma_corrupt_body"])
 def test_test_reports_an_undecodable_fixture_member_as_a_tool_error(tmp_path, kind):
     from tests.test_fixtures import _undecodable
 
