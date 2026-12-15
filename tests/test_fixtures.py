@@ -349,3 +349,100 @@ def test_load_returns_unpinned_code_v1_arrays(tmp_path, monkeypatch):
         for c in _CAMS:
             for field in (obs.images, obs.depth, obs.intrinsics, obs.camera_to_base):
                 assert type(field[c]) is np.ndarray and field[c].base is None
+
+
+# ---------------------------------------------------------------------------------------
+# synthetic openarm-code-v1 fixture
+# ---------------------------------------------------------------------------------------
+def _synthetic_code(**kw):
+    return make_synthetic_fixture(policy_api="openarm-code-v1", **kw)
+
+
+def test_synthetic_code_v1_fixture_is_valid_on_every_step():
+    fx = _synthetic_code(n_episodes=2, n_steps=3, seed=0)
+    assert fx.policy_api == "openarm-code-v1"
+    assert len(fx.episodes) == 2
+    for ep in fx.episodes:
+        assert len(ep.steps) == 3
+        for obs in ep.steps:
+            assert type(obs) is CodeObservation
+            code_abi.validate_observation(obs)
+
+
+def test_synthetic_code_v1_content():
+    fx = _synthetic_code(n_episodes=2, n_steps=2, seed=3)
+    lang = "Pick up the red box and place it on the blue plate."
+    for ep in fx.episodes:
+        assert ep.language == lang
+        for obs in ep.steps:
+            assert obs.language == lang
+            assert obs.state.dtype == np.float32 and obs.state.shape == (16,)
+            for c in _CAMS:
+                assert obs.images[c].dtype == np.uint8
+                assert len(np.unique(obs.images[c])) > 1
+                d = obs.depth[c]
+                assert np.all(np.isfinite(d)) and np.all(d >= 0)
+                zero = d == 0.0
+                assert zero.any() and (d > 0).any()
+                # the zero pixels form whole rows (a band)
+                assert np.array_equal(zero.all(axis=1), zero.any(axis=1))
+                k = obs.intrinsics[c]
+                assert k.dtype == np.float64
+                assert np.array_equal(
+                    k, np.array([[457.0, 0, 320.0], [0, 457.0, 180.0], [0, 0, 1.0]]))
+                t = obs.camera_to_base[c]
+                assert t.dtype == np.float64
+                assert np.array_equal(t[3], [0, 0, 0, 1])
+                r = t[:3, :3]
+                assert np.abs(r.T @ r - np.eye(3)).max() < 1e-12
+                assert abs(np.linalg.det(r) - 1.0) < 1e-12
+
+
+def _all_arrays(fx):
+    for ep in fx.episodes:
+        for obs in ep.steps:
+            yield obs.state
+            for c in _CAMS:
+                yield obs.images[c]
+                yield obs.depth[c]
+                yield obs.intrinsics[c]
+                yield obs.camera_to_base[c]
+
+
+def test_synthetic_code_v1_is_deterministic():
+    a = _synthetic_code(n_episodes=1, n_steps=2, seed=4)
+    b = _synthetic_code(n_episodes=1, n_steps=2, seed=4)
+    c = _synthetic_code(n_episodes=1, n_steps=2, seed=5)
+    assert all(np.array_equal(x, y) for x, y in zip(_all_arrays(a), _all_arrays(b), strict=True))
+    assert not np.array_equal(a.episodes[0].steps[0].images["front"],
+                              c.episodes[0].steps[0].images["front"])
+    assert a.name == "synthetic-code-v1-4"
+
+
+def test_synthetic_default_is_still_openarm_v1():
+    a = make_synthetic_fixture(seed=7)
+    b = make_synthetic_fixture(seed=7, policy_api="openarm-v1")
+    assert a.policy_api == b.policy_api == "openarm-v1" and a.name == b.name == "synthetic-7"
+    for ea, eb in zip(a.episodes, b.episodes, strict=True):
+        assert ea.seed == eb.seed and ea.language == eb.language
+        assert ea.language == "Pack one required item into the carton and leave it stable."
+        for oa, ob in zip(ea.steps, eb.steps, strict=True):
+            assert type(oa) is Observation and type(ob) is Observation
+            assert np.array_equal(oa.state, ob.state)
+            for c in abi.CAMERA_KEYS:
+                assert np.array_equal(oa.images[c], ob.images[c])
+
+
+def test_synthetic_unknown_policy_api_raises_value_error():
+    with pytest.raises(ValueError, match="openarm-v9"):
+        make_synthetic_fixture(policy_api="openarm-v9")
+
+
+def test_synthetic_code_v1_round_trips(tmp_path):
+    fx = _synthetic_code(n_episodes=1, n_steps=2, seed=2)
+    path = tmp_path / "fx.npz"
+    save_fixture(fx, path)
+    loaded = load_fixture(path)
+    assert loaded.policy_api == "openarm-code-v1"
+    for x, y in zip(_all_arrays(fx), _all_arrays(loaded), strict=True):
+        assert x.dtype == y.dtype and np.array_equal(x, y)
