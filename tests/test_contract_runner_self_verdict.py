@@ -10,6 +10,7 @@ from roboeval_policy_sdk.contract.budgets import Budgets
 from roboeval_policy_sdk.contract.runner import run_contract_test
 from roboeval_policy_sdk.contract.self_verdict import REPORT_LIMIT_BYTES
 from roboeval_policy_sdk.fixtures.synthetic import make_synthetic_fixture
+from tests._codev1 import make_code_fixture
 
 N_STEPS = 3
 FX = make_synthetic_fixture(n_episodes=2, n_steps=N_STEPS, seed=0)
@@ -454,3 +455,68 @@ def test_plain_and_chunked_policies_give_identical_results():
     a, b = run_contract_test(PlainV, FX), run_contract_test(ChunkV, FX)
     assert _strip(a) == _strip(b)
     assert a.episodes[0].policy_verdict == {"outcome": "failed", "reason": "r"}
+
+
+# --- both Policy APIs: the timing rule, step k and parity -------------------------------------
+
+API_FIXTURES = {
+    "openarm-v1": FX,
+    "openarm-code-v1": make_code_fixture(n_episodes=2, n_steps=N_STEPS),
+}
+
+
+@pytest.fixture(params=sorted(API_FIXTURES))
+def api_fx(request):
+    return API_FIXTURES[request.param]
+
+
+def test_slow_verdict_counts_toward_the_deadline_on_both_policy_apis(api_fx):
+    class Slow(Plain):
+        def verdict(self):
+            time.sleep(0.3)
+
+    assert run_contract_test(Plain, api_fx, budgets=TIGHT).passed   # control
+    e = run_contract_test(Slow, api_fx, budgets=TIGHT).episodes[0]
+    assert e.verdict is Verdict.DEADLINE
+    assert "step 0" in e.error
+
+
+def test_verdict_at_step_k_on_both_policy_apis(api_fx):
+    class P(Plain):
+        def verdict(self):
+            return dict(DONE) if self.n > 1 else None
+
+    report = run_contract_test(P, api_fx)
+    assert report.passed
+    for e in report.episodes:
+        assert (e.policy_verdict_status, e.policy_verdict_step, e.policy_verdict) == ("ok", 1, DONE)
+
+
+def test_plain_and_chunked_parity_on_both_policy_apis(api_fx):
+    def verdict(self):
+        return {"outcome": "failed", "reason": "r\x00"} if self.n >= 2 else None
+
+    def episode_report(self):
+        return {"n": self.n}
+
+    class PlainV(Plain):
+        pass
+
+    class ChunkV(ChunkedPolicy):
+        def reset(self, seed=None):
+            super().reset(seed)
+            self.n = 0
+
+        def predict(self, observation):
+            self.n += 1
+            return super().predict(observation)
+
+        def predict_chunk(self, observation):
+            return np.zeros((2, 16), dtype=np.float32)
+
+    for cls in (PlainV, ChunkV):
+        cls.verdict, cls.episode_report = verdict, episode_report
+    a, b = run_contract_test(PlainV, api_fx), run_contract_test(ChunkV, api_fx)
+    assert a.passed and _strip(a) == _strip(b)
+    assert a.episodes[0].policy_verdict == {"outcome": "failed", "reason": "r"}
+    assert a.episodes[0].policy_report_status == "ok"
