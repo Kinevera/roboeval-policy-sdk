@@ -160,9 +160,6 @@ def test_measure_report_empty_dict():
 
 _cycle: list = []
 _cycle.append(_cycle)
-_deep: list = []
-for _ in range(100_000):
-    _deep = [_deep]
 
 
 @pytest.mark.parametrize("report", [
@@ -171,7 +168,6 @@ for _ in range(100_000):
     {"x": np.float32(1.0)},
     {"x": object()},
     {"x": _cycle},
-    {"x": _deep},
     {(1, 2): "tuple key"},
     ["a", "list"],        # a report must be a JSON object
     "a string",
@@ -179,6 +175,18 @@ for _ in range(100_000):
 ])
 def test_measure_report_refuses_non_json(report):
     assert measure_report(report) == ("not_json", None)
+
+
+def test_measure_report_maps_an_encoder_recursion_error_to_not_json(monkeypatch):
+    # How deep a report the JSON encoder accepts depends on the interpreter, so the mapping is
+    # pinned by making the encoder refuse one call instead of building a deep literal.
+    def refuse(*args, **kwargs):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(json, "dumps", refuse)
+    assert measure_report({"x": 1}) == ("not_json", None)
+    monkeypatch.undo()
+    assert measure_report({"x": 1}) == ("ok", 8)
 
 
 @pytest.mark.parametrize("cls", [Policy, ChunkedPolicy])
