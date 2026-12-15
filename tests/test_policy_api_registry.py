@@ -17,6 +17,12 @@ def test_supported_policy_apis():
     assert SUPPORTED_POLICY_APIS == ("openarm-v1", "openarm-code-v1")
 
 
+def test_supported_policy_apis_are_the_registry_keys():
+    from roboeval_policy_sdk.abi import registry
+
+    assert SUPPORTED_POLICY_APIS == tuple(registry._POLICY_APIS)
+
+
 def test_manifest_literal_matches_the_registry():
     annotation = SubmissionManifest.model_fields["policy_api"].annotation
     assert typing.get_args(annotation) == SUPPORTED_POLICY_APIS
@@ -55,7 +61,7 @@ def test_policy_api_is_frozen():
         api.name = "x"  # type: ignore[misc]
 
 
-@pytest.mark.parametrize("name", ["openarm-v9", None])
+@pytest.mark.parametrize("name", ["openarm-v9", None, ["x"], {}, 5])
 def test_unknown_policy_api_is_a_participant_visible_error(name):
     with pytest.raises(ParticipantVisibleError) as info:
         get_policy_api(name)
