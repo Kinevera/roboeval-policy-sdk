@@ -127,3 +127,11 @@ def test_cli_failing_run_with_a_lone_surrogate_in_the_error_ends_with_fail(tmp_p
     r = CliRunner().invoke(cli, args)
     assert r.exception is None or isinstance(r.exception, SystemExit), r.exception
     assert r.exit_code == 1 and r.output.splitlines()[-1] == "FAIL"
+
+
+def test_cli_prints_the_report_error_line_when_episode_report_raises(tmp_path):
+    r = _run(tmp_path, GOOD_PREDICT + "    def episode_report(self):\n        raise RuntimeError('no')\n")
+    assert r.exit_code == 0, r.output
+    lines = r.output.splitlines()
+    assert lines.count("  report: error") == 2
+    assert lines[-1] == "PASS"

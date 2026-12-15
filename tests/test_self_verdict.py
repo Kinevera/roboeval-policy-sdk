@@ -188,3 +188,19 @@ def test_policy_base_verdict_and_report_are_none(cls):
     assert p.episode_report() is None
     p.reset(seed=1)
     assert p.verdict() is None and p.episode_report() is None
+
+
+def test_normalize_verdict_stores_exact_str_copies():
+    """A str subclass with overridden methods never reaches the record."""
+    class V(str):
+        def __eq__(self, other):
+            return True
+
+        __hash__ = str.__hash__
+
+    status, v = normalize_verdict({"outcome": V("weird"), "reason": "r"})
+    assert (status, v) == ("malformed", None)
+    status, v = normalize_verdict({"outcome": V("done"), "reason": V("why")})
+    assert status == "ok"
+    assert type(v["outcome"]) is str and type(v["reason"]) is str
+    assert v == {"outcome": "done", "reason": "why"}

@@ -259,20 +259,24 @@ def test_report_is_requested_after_an_episode_verdict(predict, expected):
     assert len(calls) == len(FX.episodes)   # exactly once per episode
 
 
-def test_report_is_requested_after_a_failed_reset():
-    """A failed reset is an episode verdict too."""
+@pytest.mark.parametrize("exc, expected", [
+    (RuntimeError("reset exploded"), Verdict.POLICY_ERROR),
+    (ContractViolation(Verdict.WRONG_SHAPE, "reset violated"), Verdict.WRONG_SHAPE),
+])
+def test_report_is_requested_after_a_failed_reset(exc, expected):
+    """A failed reset is an episode verdict too, whether it raises or violates the contract."""
     calls = []
 
     class P(Plain):
         def reset(self, seed=None):
-            raise RuntimeError("reset exploded")
+            raise exc
 
         def episode_report(self):
             calls.append(True)
             return {}
 
     report = run_contract_test(P, FX)
-    assert [e.verdict for e in report.episodes] == [Verdict.POLICY_ERROR] * 2
+    assert [e.verdict for e in report.episodes] == [expected] * 2
     assert [e.policy_report_status for e in report.episodes] == ["ok", "ok"]
     assert [e.policy_verdict_status for e in report.episodes] == ["absent", "absent"]
     assert len(calls) == 2
