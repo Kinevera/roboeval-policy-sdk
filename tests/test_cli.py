@@ -363,3 +363,79 @@ def test_test_without_a_synthetic_fixture_for_the_api_is_a_tool_error(tmp_path, 
     assert r.exit_code == 2, r.output
     assert "pass --fixture" in r.stderr
     assert "Traceback" not in r.output + r.stderr
+
+
+# ---------------------------------------------------------------------------------------
+# roboeval-sdk test on openarm-code-v1 fixtures (issue #4)
+# ---------------------------------------------------------------------------------------
+def _saved_fixture(tmp_path, api, name="fx.npz"):
+    from roboeval_policy_sdk.fixtures.format import save_fixture
+    from roboeval_policy_sdk.fixtures.synthetic import make_synthetic_fixture
+
+    path = tmp_path / name
+    save_fixture(make_synthetic_fixture(1, 2, policy_api=api), path)
+    return path
+
+
+def test_code_v1_bundle_passes_on_the_synthetic_fixture(tmp_path):
+    bundle = _code_v1_bundle(tmp_path)
+    r = CliRunner().invoke(cli, ["test", str(bundle), "--episodes", "1", "--steps", "2"])
+    assert r.exit_code == 0, r.output + r.stderr
+    assert "PASS" in r.output
+    assert "pass --fixture" not in r.output + r.stderr
+    assert "episode 0 (seed=0): 2 steps, ok" in r.output
+
+
+def test_code_v1_bundle_passes_on_a_saved_synthetic_fixture(tmp_path):
+    bundle = _code_v1_bundle(tmp_path)
+    fixture = _saved_fixture(tmp_path, "openarm-code-v1")
+    r = CliRunner().invoke(cli, ["test", str(bundle), "--fixture", str(fixture)])
+    assert r.exit_code == 0, r.output + r.stderr
+    assert "PASS" in r.output
+
+
+@pytest.mark.parametrize("bundle_api, fixture_api", [
+    ("openarm-code-v1", "openarm-v1"), ("openarm-v1", "openarm-code-v1")])
+def test_test_refuses_a_fixture_of_the_other_policy_api(tmp_path, bundle_api, fixture_api):
+    bundle = _code_v1_bundle(tmp_path) if bundle_api == "openarm-code-v1" else make_bundle(tmp_path)
+    marker = tmp_path / "imported.marker"
+    policy = bundle / "policy.py"
+    policy.write_text(f"open({str(marker)!r}, 'w').close()\n" + policy.read_text())
+    # the manifest digest covers resources only, so the edited policy.py is still a valid bundle
+    fixture = _saved_fixture(tmp_path, fixture_api)
+    r = CliRunner().invoke(cli, ["test", str(bundle), "--fixture", str(fixture)])
+    assert r.exit_code == 2, r.output + r.stderr
+    assert "error:" in r.stderr
+    assert bundle_api in r.stderr and fixture_api in r.stderr
+    assert "PASS" not in r.output
+    assert "Traceback" not in r.output + r.stderr
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("suffix", ["_depth", "_K", "_T"])
+def test_test_reports_a_missing_code_v1_member_as_a_tool_error(tmp_path, suffix):
+    import numpy as np
+
+    fixture = _saved_fixture(tmp_path, "openarm-code-v1")
+    with np.load(fixture, allow_pickle=False) as data:
+        members = {k: data[k] for k in data.files if k != f"ep0_front{suffix}"}
+    np.savez_compressed(fixture, **members)
+    r = CliRunner().invoke(cli, ["test", str(_code_v1_bundle(tmp_path)), "--fixture", str(fixture)])
+    assert r.exit_code == 2, r.output + r.stderr
+    assert "unreadable fixture" in r.stderr
+    assert "Traceback" not in r.output + r.stderr
+
+
+def test_test_reports_infinite_depth_in_a_fixture_as_a_tool_error(tmp_path):
+    import numpy as np
+
+    fixture = _saved_fixture(tmp_path, "openarm-code-v1")
+    with np.load(fixture, allow_pickle=False) as data:
+        members = {k: data[k] for k in data.files}
+    members["ep0_front_depth"][0, 100, 100] = np.inf
+    np.savez_compressed(fixture, **members)
+    r = CliRunner().invoke(cli, ["test", str(_code_v1_bundle(tmp_path)), "--fixture", str(fixture)])
+    assert r.exit_code == 2, r.output + r.stderr
+    assert "NaN or infinite" in r.stderr and "depth" in r.stderr
+    assert "PASS" not in r.output
+    assert "Traceback" not in r.output + r.stderr
