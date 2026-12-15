@@ -49,7 +49,9 @@ index `t` of every member is the same step. The field rules for the code-v1 memb
 - `load_fixture` does not change values. Depth must already be finite and `>= 0`, with
   `0.0` for no return: a producer maps a "no hit" `+inf` to `0.0` before writing.
   `roboeval-sdk test` reports a non-finite depth as a tool error (exit 2).
-- Fixtures written for 0.1.0 (the `openarm-v1` members only) load unchanged.
+- Fixtures that 0.1.0's `save_fixture` wrote (the `openarm-v1` members only) load unchanged. A
+  hand-made file whose member holds more steps than `n_steps` used to load with the extra frames
+  dropped; it is now refused as above.
 
 ## Sizes
 
