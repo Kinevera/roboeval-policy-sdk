@@ -189,7 +189,7 @@ def _check_keys(field: str, mapping: dict, spec: ContractSpec) -> None:
     if extra:
         raise ContractViolation(
             Verdict.BAD_OBSERVATION,
-            f"unexpected camera keys in {field}: {sorted(map(repr, extra))}",
+            f"unexpected camera keys in {field}: {', '.join(sorted(map(repr, extra)))}",
         )
 
 
@@ -205,7 +205,10 @@ def _check_array(
     # Before .shape: a list would otherwise surface as a bare AttributeError.
     # exact_type rejects subclasses (np.ma.MaskedArray, np.matrix) that change array semantics.
     if (type(value) is not np.ndarray) if exact_type else (not isinstance(value, np.ndarray)):
-        raise ContractViolation(Verdict.BAD_OBSERVATION, f"{field} {key!r} is not an ndarray")
+        raise ContractViolation(
+            Verdict.BAD_OBSERVATION,
+            f"{field} {key!r} must be exactly an np.ndarray, got {type(value).__name__}",
+        )
     if value.shape != shape:
         raise ContractViolation(
             Verdict.WRONG_SHAPE, f"{field} {key!r} must be {shape}, got {value.shape}"
@@ -304,7 +307,8 @@ def validate_observation(obs: CodeObservation, *, spec: ContractSpec = OPENARM_C
     # object with __array__ would otherwise reach the policy as it is.
     if type(obs.state) is not np.ndarray:
         raise ContractViolation(
-            Verdict.BAD_OBSERVATION, f"state must be an ndarray, got {type(obs.state).__name__}"
+            Verdict.BAD_OBSERVATION,
+            f"state must be exactly an np.ndarray, got {type(obs.state).__name__}",
         )
     try:
         state = np.asarray(obs.state)
