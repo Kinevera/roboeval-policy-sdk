@@ -1,0 +1,11 @@
+[profile]
+name = "numpy"
+display_name = "NumPy"
+python = "3.11"
+frozen = false
+# Provisional, unfrozen: while frozen = false, each [packages] value is a version range
+# (PEP 440 specifiers). The runtime-image release replaces it with an exact == pin and sets
+# frozen = true.
+
+[packages]
+numpy = ">=1.26,<3"

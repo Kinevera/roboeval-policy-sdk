@@ -34,12 +34,13 @@ def validate_bundle(bundle_dir: str | Path, check_entrypoint_import: bool = True
         return [Issue("manifest", str(exc))]
 
     try:
-        from roboeval_policy_sdk.profiles.registry import get_profile
+        from roboeval_policy_sdk.profiles.registry import get_profile, list_profiles
         get_profile(manifest.runtime_profile)
     except (ImportError, KeyError):
         issues.append(Issue(
             "unknown_profile",
-            f"runtime profile {manifest.runtime_profile!r} is not a known profile"))
+            f"runtime profile {manifest.runtime_profile!r} is not a known profile "
+            f"(known: {', '.join(list_profiles())})"))
 
     resource_total = 0
     declared = {Path(res.path).as_posix() for res in manifest.resources}
