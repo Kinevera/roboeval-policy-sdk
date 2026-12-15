@@ -439,3 +439,15 @@ def test_test_reports_infinite_depth_in_a_fixture_as_a_tool_error(tmp_path):
     assert "NaN or infinite" in r.stderr and "depth" in r.stderr
     assert "PASS" not in r.output
     assert "Traceback" not in r.output + r.stderr
+
+
+@pytest.mark.parametrize("kind", ["corrupt_deflate", "unsupported_method", "encrypted_member"])
+def test_test_reports_an_undecodable_fixture_member_as_a_tool_error(tmp_path, kind):
+    from tests.test_fixtures import _undecodable
+
+    fixture = _undecodable(tmp_path, kind)
+    r = CliRunner().invoke(cli, ["test", str(_code_v1_bundle(tmp_path)), "--fixture", str(fixture)])
+    assert r.exit_code == 2, r.output + r.stderr
+    assert "unreadable fixture" in r.stderr
+    assert "Traceback" not in r.output + r.stderr
+    assert isinstance(r.exception, SystemExit)

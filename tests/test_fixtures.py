@@ -574,3 +574,73 @@ def test_save_writes_each_field_under_its_literal_member_name(tmp_path):
                 data[f"ep0_{cam}_depth"], np.stack([o.depth[cam] for o in steps]))
             assert np.array_equal(
                 data[f"ep0_{cam}"], np.stack([o.images[cam] for o in steps]))
+
+
+# --- A member that cannot be decompressed is an unreadable fixture, not a traceback. -------
+
+def _member_data_span(raw: bytes, path, member: str) -> tuple[int, int]:
+    import zipfile
+
+    with zipfile.ZipFile(path) as z:
+        info = z.getinfo(member)
+    off = info.header_offset
+    name_len = int.from_bytes(raw[off + 26:off + 28], "little")
+    extra_len = int.from_bytes(raw[off + 28:off + 30], "little")
+    start = off + 30 + name_len + extra_len
+    return start, start + info.compress_size
+
+
+def _corrupt_deflate_stream(path, member="ep0_front_depth.npy"):
+    raw = bytearray(path.read_bytes())
+    start, _ = _member_data_span(bytes(raw), path, member)
+    raw[start + 20:start + 70] = b"\xff" * 50
+    path.write_bytes(bytes(raw))
+
+
+def _patch_member_headers(path, member, *, method=None, flag=None):
+    """Rewrite the compression method and/or general-purpose flag of one member, in both its
+    local header and its central-directory entry."""
+    import struct
+
+    raw = bytearray(path.read_bytes())
+    name = member.encode()
+    pos = 0
+    while (pos := raw.find(b"PK\x03\x04", pos)) >= 0:
+        n = struct.unpack("<H", raw[pos + 26:pos + 28])[0]
+        if bytes(raw[pos + 30:pos + 30 + n]) == name:
+            if flag is not None:
+                raw[pos + 6:pos + 8] = struct.pack("<H", flag)
+            if method is not None:
+                raw[pos + 8:pos + 10] = struct.pack("<H", method)
+        pos += 4
+    pos = 0
+    while (pos := raw.find(b"PK\x01\x02", pos)) >= 0:
+        n = struct.unpack("<H", raw[pos + 28:pos + 30])[0]
+        if bytes(raw[pos + 46:pos + 46 + n]) == name:
+            if flag is not None:
+                raw[pos + 8:pos + 10] = struct.pack("<H", flag)
+            if method is not None:
+                raw[pos + 10:pos + 12] = struct.pack("<H", method)
+        pos += 4
+    path.write_bytes(bytes(raw))
+
+
+def _undecodable(tmp_path, kind):
+    path = tmp_path / f"{kind}.npz"
+    save_fixture(_random_code_fixture(1, 1), path)
+    if kind == "corrupt_deflate":
+        _corrupt_deflate_stream(path)
+    elif kind == "unsupported_method":
+        _patch_member_headers(path, "ep0_front_depth.npy", method=99)
+    elif kind == "encrypted_member":
+        _patch_member_headers(path, "ep0_front_depth.npy", flag=1)
+    return path
+
+
+@pytest.mark.parametrize("kind", ["corrupt_deflate", "unsupported_method", "encrypted_member"])
+def test_an_undecodable_member_is_an_unreadable_fixture(tmp_path, kind):
+    path = _undecodable(tmp_path, kind)
+    with pytest.raises(ParticipantVisibleError) as exc:
+        load_fixture(path)
+    assert str(exc.value).startswith("unreadable fixture:")
+    assert "allow_pickle" not in str(exc.value)
