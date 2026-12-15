@@ -47,8 +47,8 @@ status, never a `Verdict`.
   `len(json.dumps(report, allow_nan=False).encode("utf-8"))` with the default
   `ensure_ascii=True`, so non-ASCII text costs 6 bytes per BMP character and 12 per astral one.
   Statuses: `ok`, `absent` (no method, non-callable, or `None`), `error` (raised), `not_json`
-  (not a `dict`, or it does not serialise: NaN, `numpy.float32`, cycles, deep nesting) and
-  `too_large`.
+  (not a `dict`, or it does not serialise: NaN, `numpy.float32`, cycles, nesting deeper than the
+  interpreter's JSON encoder accepts) and `too_large`.
 - **Fields.** `EpisodeResult` gains `policy_verdict`, `policy_verdict_step`,
   `policy_verdict_status`, `policy_report_status` and `policy_report_bytes`, with defaults that
   keep existing constructions valid.
