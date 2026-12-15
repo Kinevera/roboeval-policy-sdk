@@ -165,7 +165,8 @@ def validate_action(
 
 def _check_keys(field: str, mapping: dict, spec: ContractSpec) -> None:
     """Every camera present (MISSING_CAMERA) and no extras (BAD_OBSERVATION)."""
-    if not isinstance(mapping, dict):
+    # Exactly a dict: a subclass can answer iteration, `in` and indexing differently.
+    if type(mapping) is not dict:
         raise ContractViolation(
             Verdict.BAD_OBSERVATION,
             f"{field} must be a dict keyed by camera name, got {type(mapping).__name__}",
@@ -274,8 +275,9 @@ def validate_observation(obs: CodeObservation, *, spec: ContractSpec = OPENARM_C
 
     Order: shared openarm-v1 fields, then depth, intrinsics, camera_to_base. ``spec`` names the
     cameras, shapes and state length (default: openarm-code-v1). The shared-field checks are
-    openarm-v1's, plus three additions for openarm-code-v1 only: ``obs`` must be a
-    ``CodeObservation``, a ragged state is ``wrong_shape``, and a non-finite state is
+    openarm-v1's, plus additions for openarm-code-v1 only: ``obs`` must be a
+    ``CodeObservation``, ``state`` must be exactly an ``np.ndarray`` and each per-camera mapping
+    exactly a ``dict`` (``bad_observation``; nothing is coerced), and a non-finite state is
     ``non_finite``.
     """
     if not isinstance(obs, CodeObservation):
@@ -286,6 +288,12 @@ def validate_observation(obs: CodeObservation, *, spec: ContractSpec = OPENARM_C
     _check_keys("images", obs.images, spec)
     for key in spec.camera_keys:
         _check_array("image", key, obs.images[key], spec.image_shape, np.uint8)
+    # Exactly an ndarray, checked before np.asarray reads it: a list, a masked array or any
+    # object with __array__ would otherwise reach the policy as it is.
+    if type(obs.state) is not np.ndarray:
+        raise ContractViolation(
+            Verdict.BAD_OBSERVATION, f"state must be an ndarray, got {type(obs.state).__name__}"
+        )
     try:
         state = np.asarray(obs.state)
     except (ValueError, TypeError) as exc:

@@ -551,9 +551,13 @@ def test_non_finite_state_is_non_finite(bad):
     assert _violation(obs).verdict is V.NON_FINITE
 
 
-def test_ragged_state_is_wrong_shape():
+def test_ragged_state_is_bad_observation_as_a_list_and_wrong_shape_as_an_array():
     obs = make_code_observation()
     obs.state = [[1.0, 2.0], [3.0]]
+    assert _violation(obs).verdict is V.BAD_OBSERVATION
+    ragged = np.empty(2, dtype=object)
+    ragged[0], ragged[1] = [1.0, 2.0], [3.0]
+    obs.state = ragged
     assert _violation(obs).verdict is V.WRONG_SHAPE
 
 
