@@ -153,6 +153,8 @@ def test(bundle: Path, fixture_path, episodes, steps, device, image_mode):
         click.echo(f"episode {ep.index} (seed={ep.seed}): {ep.steps_completed} steps, {status}")
         if ep.error:
             click.echo(f"  {ep.error.splitlines()[-1]}")
+        for line in _self_verdict_lines(ep):
+            click.echo(line)
     click.echo("PASS" if report.passed else "FAIL")
     raise SystemExit(0 if report.passed else 1)
 
@@ -178,3 +180,20 @@ def package_cmd(bundle: Path, out_dir: Path):
         raise SystemExit(2) from exc
     click.echo(f"code.zip sha256: {result.code_sha256}")
     click.echo(f"wrote {result.code_zip} and {result.sha256sums}")
+
+
+def _self_verdict_lines(ep) -> list[str]:
+    """One self-verdict line per episode, plus a report line when the report was refused.
+
+    Both are claims the policy makes about itself; neither changes PASS/FAIL. The reason was
+    sanitized by the runner (no control characters, at most 512 characters), so it stays on one line.
+    """
+    if ep.policy_verdict_status == "ok":
+        v = ep.policy_verdict
+        lines = [f"  self-verdict: {v['outcome']} at step {ep.policy_verdict_step}: {v['reason']}"]
+    else:
+        lines = [f"  self-verdict: {ep.policy_verdict_status}"]
+    if ep.policy_report_status in ("error", "not_json", "too_large"):
+        size = "" if ep.policy_report_bytes is None else f" ({ep.policy_report_bytes} bytes)"
+        lines.append(f"  report: {ep.policy_report_status}{size}")
+    return lines
