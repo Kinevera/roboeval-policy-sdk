@@ -59,7 +59,7 @@ The immutable artifact pair: a code bundle (`submission.yaml`, `policy.py`, opti
 _Avoid_: single monolithic zip, external weight URL
 
 **Runtime Profile**:
-A versioned dependency manifest (exact Python/framework pins) built into a public, digest-pinned policy-runtime image; declared in `submission.yaml`.
+A versioned dependency manifest (Python version plus package requirements: PEP 440 ranges while unfrozen, exact pins once frozen) built into a public, digest-pinned policy-runtime image; declared in `submission.yaml`. `numpy` is the minimal profile for code policies (Python 3.11, numpy `>=1.26,<3`).
 _Avoid_: participant-chosen dependencies, unpinned image tag
 
 **ParticipantVisibleError**:
@@ -85,3 +85,8 @@ _Avoid_: raw internal traceback, sanitized-into-uselessness error
 - "ADR-000N" now names two sequences: this repo's `docs/adr/` (SDK-owned decisions, from 0001) and the RoboEval monorepo's (founding Policy API decisions 0002–0005; mirroring them here is deferred) — resolved: a bare ADR-000N means this repo; monorepo records are cited as "RoboEval monorepo ADR-000N".
 - "`openarm-v2`" is not a Policy API: the OpenArm v2 model is the robot both APIs describe; the APIs are `openarm-v1` and `openarm-code-v1`.
 - `BASE_FRAME` ("`arm_origin`") names the OpenArm v2 bimanual model's root frame, the frame `camera_to_base` maps into; it is one name for one frame, not a choice between names.
+- Profile pins vs ranges: unfrozen profiles may hold ranges, frozen profiles hold exact pins (owner, 2026-12-15); RoboEval monorepo ADR-0005's "exact pins" describes frozen profiles.
+
+## Recorded decisions
+
+- **`code.zip` method**: `roboeval-sdk package` writes `code.zip` with every member stored uncompressed (not deflated) and with fixed metadata: member names sorted by relative POSIX path, date 1980-01-01 00:00:00, mode 0644, creating system 3 (Unix). The digest of `code.zip` is therefore the same on every host (Windows included) and on every Python version, and does not depend on the zlib build. A test pins the exact bytes of a fixed bundle by golden digest.

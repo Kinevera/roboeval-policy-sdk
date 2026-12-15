@@ -58,6 +58,10 @@ same validators and budget semantics the graders apply. `--image`, which runs
 the bundle inside the pinned runtime-profile image, is pending the
 runtime-image release.
 
+`runtime_profile` in `submission.yaml` names one of the runtime profiles listed in
+[docs/runtime-profiles.md](docs/runtime-profiles.md); `numpy` is the minimal one for
+policies that need only numpy.
+
 The `entrypoint` in `submission.yaml` may name a class or a factory function:
 `policy:create_policy` works as well as `policy:Policy`. Either way it must
 return a policy object — an instance with `reset()` and `predict()`, never

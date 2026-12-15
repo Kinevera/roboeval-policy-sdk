@@ -39,7 +39,10 @@ carries the rules that must hold inside this repo.
 - pip + `pyproject.toml` (hatchling), src layout. Tests: pytest. Lint:
   `ruff check .` must be clean repo-wide before any commit.
 - TDD for behavior changes: failing test first, then the implementation.
-- Commit messages: conventional prefix (`feat:`, `fix:`, `style:`, `docs:`).
+- Commit messages: conventional prefix (`feat:`, `fix:`, `style:`, `docs:`,
+  `test:` for red test commits, `chore:` for version bumps).
+- Action pins in `.github/workflows` are updated by Dependabot pull requests
+  (`.github/dependabot.yml`), which must pass the same 7 checks as any change.
 
 ## Review protocol
 
@@ -49,9 +52,9 @@ carries the rules that must hold inside this repo.
   application code; fixes happen in a separate pass scoped to accepted
   findings only, and the audit receipt records reviewers, verdicts, and the
   validation run.
-- Seat policy (current): implementers and initial reviews run on Opus;
+- Seat policy (current): implementers and initial reviews run on Sonnet;
   adversarial finding-verification, fix re-reviews, and final whole-branch
-  reviews run on Fable. Implementation and the **initial task review run on
+  reviews run on Opus. Implementation and the **initial task review run on
   separate agents**; the initial review verdicts spec compliance and code
   quality.
 - An initial review's Critical/Important findings are **never acted on
