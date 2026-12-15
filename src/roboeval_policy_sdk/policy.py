@@ -33,6 +33,22 @@ class Policy:
     def close(self) -> None:
         """Release resources. Optional; must be idempotent."""
 
+    def verdict(self) -> dict | None:
+        """Optional self-verdict: None until the policy has decided, then a new
+        {"outcome": "done" | "failed", "reason": str} dict, with no step (the harness stamps its own).
+
+        Called after predict() until it first returns something other than None, and timed together
+        with predict(), so keep it cheap; it should never raise. A claim, never used for scoring.
+        """
+        return None
+
+    def episode_report(self) -> dict | None:
+        """Optional JSON-serialisable summary of the episode (allow_nan=False), at most 1 MiB as
+        json.dumps(report, allow_nan=False) in UTF-8. Called once at the end of each episode, also
+        after an episode verdict. A claim, never used for scoring.
+        """
+        return None
+
 
 class ChunkedPolicy(Policy):
     """Base class for chunk-emitting models (e.g. GR00T-style action heads).
