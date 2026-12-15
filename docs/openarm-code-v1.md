@@ -32,8 +32,10 @@ constants stay the authoritative definition of `openarm-code-v1`.
 
 `ContractSpec` checks its values when it is built and never coerces them: `camera_keys` and
 `joint_names` must be tuples of `str`, `image_shape` and `depth_shape` tuples of positive
-`int`, and `control_rate_hz` a positive `int` (a `bool` is not an `int`). A wrong value
-raises `ValueError` naming the field.
+`int`, `state_layout` a tuple of `(str, positive int)` pairs, and `control_rate_hz` a positive
+`int` (a `bool` is not an `int`, nor is a numpy integer). `image_shape` has three entries and
+ends in 3, `depth_shape` has two and equals the image's height and width (depth is
+pixel-aligned with the image). A wrong value raises `ValueError` naming the field.
 
 ## Differences from openarm-v1
 
