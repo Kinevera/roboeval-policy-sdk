@@ -297,3 +297,69 @@ def test_validate_findings_go_to_stderr_so_stdout_stays_pipeable(tmp_path):
     assert r.exit_code == 1
     assert "[manifest]" in r.stderr
     assert r.stdout == ""
+
+
+def _code_v1_bundle(tmp_path):
+    bundle = make_bundle(tmp_path)
+    manifest = (bundle / "submission.yaml").read_text()
+    (bundle / "submission.yaml").write_text(
+        manifest.replace("policy_api: openarm-v1", "policy_api: openarm-code-v1"))
+    return bundle
+
+
+def test_validate_and_package_a_code_v1_bundle(tmp_path):
+    runner = CliRunner()
+    bundle = _code_v1_bundle(tmp_path)
+    r = runner.invoke(cli, ["validate", str(bundle)])
+    assert r.exit_code == 0, r.output
+    assert "OK: bundle is valid" in r.output
+    out = tmp_path / "dist"
+    r = runner.invoke(cli, ["package", str(bundle), "--out", str(out)])
+    assert r.exit_code == 0, r.output
+    assert (out / "code.zip").is_file() and (out / "SHA256SUMS").is_file()
+    assert "code.zip sha256:" in r.output
+
+
+def _stderr_is_a_tool_error(r):
+    assert r.exit_code == 2, r.output
+    assert "error:" in r.stderr
+    assert "'openarm-v1'" in r.stderr and "'openarm-code-v1'" in r.stderr
+    assert "Traceback" not in r.output + r.stderr
+    assert "PASS" not in r.output
+
+
+def test_test_refuses_an_openarm_v1_fixture_for_a_code_v1_bundle(tmp_path):
+    from roboeval_policy_sdk.fixtures.format import save_fixture
+    from roboeval_policy_sdk.fixtures.synthetic import make_synthetic_fixture
+
+    fixture = tmp_path / "v1.npz"
+    save_fixture(make_synthetic_fixture(1, 1), fixture)
+    bundle = _code_v1_bundle(tmp_path)
+    r = CliRunner().invoke(cli, ["test", str(bundle), "--fixture", str(fixture)])
+    _stderr_is_a_tool_error(r)
+
+
+def test_test_refuses_a_code_v1_fixture_for_an_openarm_v1_bundle(tmp_path):
+    from tests._codev1 import write_code_v1_npz
+
+    fixture = tmp_path / "code.npz"
+    write_code_v1_npz(fixture, n_steps=1)
+    bundle = make_bundle(tmp_path)
+    r = CliRunner().invoke(cli, ["test", str(bundle), "--fixture", str(fixture)])
+    _stderr_is_a_tool_error(r)
+
+
+def test_test_without_a_synthetic_fixture_for_the_api_is_a_tool_error(tmp_path, monkeypatch):
+    import dataclasses
+
+    from roboeval_policy_sdk.abi.registry import get_policy_api
+    from roboeval_policy_sdk.cli import main as cli_main
+
+    real = get_policy_api("openarm-v1")
+    monkeypatch.setattr(
+        cli_main, "get_policy_api",
+        lambda name: dataclasses.replace(real, synthetic_fixture=None))
+    r = CliRunner().invoke(cli, ["test", str(make_bundle(tmp_path))])
+    assert r.exit_code == 2, r.output
+    assert "pass --fixture" in r.stderr
+    assert "Traceback" not in r.output + r.stderr

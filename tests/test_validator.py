@@ -144,3 +144,11 @@ def test_broken_entrypoint_reported(tmp_path):
     (bundle / "policy.py").write_text("raise RuntimeError('boom')\n")
     codes = {i.code for i in validate_bundle(bundle)}
     assert "bad_entrypoint" in codes
+
+
+def test_code_v1_bundle_validates(tmp_path):
+    bundle = make_bundle(tmp_path)
+    manifest = (bundle / "submission.yaml").read_text()
+    (bundle / "submission.yaml").write_text(
+        manifest.replace("policy_api: openarm-v1", "policy_api: openarm-code-v1"))
+    assert validate_bundle(bundle) == []

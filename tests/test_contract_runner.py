@@ -245,3 +245,147 @@ def test_episode_compute_budget_exceeded():
     assert first.compute_seconds > 0.05
     assert 0 < first.steps_completed < 3
     assert report.episodes[1].verdict is Verdict.BUDGET_EXCEEDED
+
+
+# --- the fixture's Policy API selects the validators ---------------------------------------
+
+
+def test_code_v1_fixture_passes_and_policy_sees_code_observations():
+    from roboeval_policy_sdk.observation import CodeObservation
+    from tests._codev1 import make_code_fixture
+
+    seen = []
+
+    class Recording(GoodPolicy):
+        def predict(self, observation):
+            seen.append(type(observation))
+            return np.zeros(16, dtype=np.float32)
+
+    report = run_contract_test(lambda: Recording(), make_code_fixture(2, 3))
+    assert report.passed
+    assert len(report.episodes) == 2 and all(e.steps_completed == 3 for e in report.episodes)
+    assert seen == [CodeObservation] * 6
+
+
+def test_code_v1_fixture_parity_plain_and_chunked():
+    from roboeval_policy_sdk import ChunkedPolicy
+    from tests._codev1 import make_code_fixture
+
+    def outcome(factory):
+        report = run_contract_test(factory, make_code_fixture(2, 3))
+        return report.passed, [(e.verdict, e.steps_completed) for e in report.episodes]
+
+    class Chunked(ChunkedPolicy):
+        width = 16
+
+        def predict_chunk(self, observation):
+            return np.zeros((2, self.width), np.float32)
+
+    class ChunkedNarrow(Chunked):
+        width = 15
+
+    class Narrow(GoodPolicy):
+        def predict(self, observation):
+            return np.zeros(15, dtype=np.float32)
+
+    good_plain, good_chunked = outcome(GoodPolicy), outcome(Chunked)
+    assert good_plain == good_chunked == (True, [(None, 3), (None, 3)])
+    bad_plain, bad_chunked = outcome(Narrow), outcome(ChunkedNarrow)
+    assert bad_plain == bad_chunked
+    assert bad_plain[1][0] == (Verdict.WRONG_SHAPE, 0)
+
+
+def _counting_policy(closed):
+    class Counting(GoodPolicy):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        def predict(self, observation):
+            self.calls += 1
+            return np.zeros(16, dtype=np.float32)
+
+        def close(self):
+            closed.append(True)
+
+    return Counting()
+
+
+def test_observation_in_a_code_v1_fixture_propagates_out():
+    from roboeval_policy_sdk import Observation
+    from tests._codev1 import make_code_fixture
+
+    fx = make_code_fixture(1, 2)
+    code = fx.episodes[0].steps[0]
+    fx.episodes[0].steps[0] = Observation(code.images, code.state, code.language)
+    closed = []
+    p = _counting_policy(closed)
+    with pytest.raises(ContractViolation) as exc:
+        run_contract_test(lambda: p, fx)
+    assert exc.value.verdict is Verdict.BAD_OBSERVATION
+    assert p.calls == 0
+    assert closed == [True]
+
+
+def test_bad_depth_in_a_code_v1_fixture_propagates_out():
+    from tests._codev1 import make_code_fixture
+
+    fx = make_code_fixture(1, 2)
+    depth = fx.episodes[0].steps[0].depth["front"].copy()
+    depth[5, 5] = -0.1
+    fx.episodes[0].steps[0].depth["front"] = depth
+    p = _counting_policy([])
+    with pytest.raises(ContractViolation) as exc:
+        run_contract_test(lambda: p, fx)
+    assert exc.value.verdict is Verdict.BAD_OBSERVATION
+    assert p.calls == 0
+
+
+def test_unknown_fixture_policy_api_fails_before_the_policy_loads():
+    from roboeval_policy_sdk import ParticipantVisibleError
+    from roboeval_policy_sdk.fixtures.format import Fixture
+
+    built = []
+
+    def factory():
+        built.append(True)
+        return GoodPolicy()
+
+    with pytest.raises(ParticipantVisibleError):
+        run_contract_test(factory, Fixture("x", "openarm-v9", []))
+    assert built == []
+
+
+def test_openarm_v1_fixture_still_uses_the_openarm_v1_validator():
+    fx = make_synthetic_fixture(n_episodes=1, n_steps=2, seed=0)
+    state = fx.episodes[0].steps[0].state.copy()
+    state[0] = np.nan
+    fx.episodes[0].steps[0].state = state  # openarm-v1 does not check finiteness
+    assert run_contract_test(lambda: GoodPolicy(), fx).passed
+
+
+def test_code_v1_observation_type_refusals_have_plain_and_chunked_parity():
+    from collections import OrderedDict
+
+    from roboeval_policy_sdk import ChunkedPolicy
+    from tests._codev1 import make_code_fixture
+
+    class Chunked(ChunkedPolicy):
+        def predict_chunk(self, observation):
+            return np.zeros((2, 16), np.float32)
+
+    def refused(factory, mutate):
+        fx = make_code_fixture(1, 2)
+        mutate(fx.episodes[0].steps[0])
+        with pytest.raises(ContractViolation) as exc:
+            run_contract_test(factory, fx)
+        return exc.value.verdict
+
+    def list_state(o):
+        o.state = [0.0] * 16
+
+    def ordered_depth(o):
+        o.depth = OrderedDict(o.depth)
+
+    for mutate in (list_state, ordered_depth):
+        assert refused(GoodPolicy, mutate) is refused(Chunked, mutate) is Verdict.BAD_OBSERVATION

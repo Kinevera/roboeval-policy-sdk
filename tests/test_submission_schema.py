@@ -58,3 +58,9 @@ def test_stray_non_utf8_byte_raises_readably(tmp_path):
     p.write_bytes(VALID.encode() + b"# caf\xe9\n")
     with pytest.raises(ParticipantVisibleError):
         load_manifest(p)
+
+
+def test_code_v1_manifest_parses(tmp_path):
+    p = tmp_path / "submission.yaml"
+    p.write_text(VALID.replace("openarm-v1", "openarm-code-v1"))
+    assert load_manifest(p).policy_api == "openarm-code-v1"

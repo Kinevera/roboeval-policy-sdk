@@ -7,11 +7,11 @@ from pathlib import Path
 
 import click
 
+from roboeval_policy_sdk.abi.registry import get_policy_api
 from roboeval_policy_sdk.contract.budgets import PROVISIONAL_BUDGETS
 from roboeval_policy_sdk.contract.runner import run_contract_test
 from roboeval_policy_sdk.errors import ContractViolation, ParticipantVisibleError
-from roboeval_policy_sdk.fixtures.format import load_fixture
-from roboeval_policy_sdk.fixtures.synthetic import make_synthetic_fixture
+from roboeval_policy_sdk.fixtures.format import Fixture, load_fixture
 from roboeval_policy_sdk.submission.loader import instantiate_policy, load_entrypoint
 from roboeval_policy_sdk.submission.packager import package_bundle
 from roboeval_policy_sdk.submission.schema import load_manifest
@@ -75,6 +75,26 @@ def validate(bundle: Path):
     click.echo("OK: bundle is valid")
 
 
+def _contract_fixture(manifest, fixture_path, episodes: int, steps: int) -> Fixture:
+    """The fixture `test` runs: the --fixture file, or the synthetic one for the manifest's API.
+
+    Raises ParticipantVisibleError (a tool error, exit 2) when the file's Policy API is not the
+    manifest's, or when this SDK has no synthetic fixture for that API.
+    """
+    api = get_policy_api(manifest.policy_api)
+    if fixture_path is None:
+        if api.synthetic_fixture is None:
+            raise ParticipantVisibleError(
+                f"this SDK has no synthetic fixture for Policy API {api.name!r}; pass --fixture")
+        return api.synthetic_fixture(n_episodes=episodes, n_steps=steps)
+    fixture = load_fixture(fixture_path)
+    if fixture.policy_api != manifest.policy_api:
+        raise ParticipantVisibleError(
+            f"the fixture is for Policy API {fixture.policy_api!r}, "
+            f"but the bundle declares {manifest.policy_api!r}")
+    return fixture
+
+
 @cli.command()
 @click.argument("bundle", type=click.Path(exists=True, file_okay=False, path_type=Path))
 @click.option("--fixture", "fixture_path", type=click.Path(exists=True, path_type=Path),
@@ -96,8 +116,7 @@ def test(bundle: Path, fixture_path, episodes, steps, device, image_mode):
     # below. Either way the participant reads a message, never a traceback.
     try:
         manifest = load_manifest(bundle / "submission.yaml")
-        fixture = (load_fixture(fixture_path) if fixture_path
-                   else make_synthetic_fixture(n_episodes=episodes, n_steps=steps))
+        fixture = _contract_fixture(manifest, fixture_path, episodes, steps)
         # The one participant-attributed step in this block: a policy.py that cannot be
         # imported is the participant's FAIL (exit 1), reported with its verdict like any
         # other. Only this call is wrapped — run_contract_test turns participant faults into

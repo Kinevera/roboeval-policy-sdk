@@ -8,6 +8,9 @@ Error attribution is two-tier and deliberate. Participant code — the factory,
 report. Everything else (fixture data, the validators, this module's own
 bookkeeping) is evaluator territory: a failure there propagates out of
 `run_contract_test` rather than being blamed on the policy.
+
+The fixture's `policy_api` selects the validators (see `abi.registry`); an unknown name is a
+tool error raised before the policy is built.
 """
 from __future__ import annotations
 
@@ -17,7 +20,7 @@ import time
 import traceback
 from collections.abc import Callable
 
-from roboeval_policy_sdk.abi.openarm_v1 import validate_action, validate_observation
+from roboeval_policy_sdk.abi.registry import PolicyApi, get_policy_api
 from roboeval_policy_sdk.contract.budgets import PROVISIONAL_BUDGETS, Budgets
 from roboeval_policy_sdk.contract.report import ContractReport, EpisodeResult
 from roboeval_policy_sdk.errors import ContractViolation, Verdict
@@ -42,6 +45,7 @@ def _peak_rss_mb() -> float:
 
 def run_contract_test(policy_factory: Callable[[], object], fixture: Fixture,
                       budgets: Budgets = PROVISIONAL_BUDGETS) -> ContractReport:
+    api = get_policy_api(fixture.policy_api)
     report = ContractReport(load_seconds=0.0, load_verdict=None)
     policy = None
     try:
@@ -81,7 +85,7 @@ def run_contract_test(policy_factory: Callable[[], object], fixture: Fixture,
             return report
 
         for i, ep in enumerate(fixture.episodes):
-            report.episodes.append(_run_episode(policy, i, ep, budgets, report.latencies_ms))
+            report.episodes.append(_run_episode(policy, i, ep, budgets, report.latencies_ms, api=api))
         return report
     finally:
         # Teardown belongs on every exit path: load timeout, bad entrypoint, a fixture
@@ -95,7 +99,7 @@ def run_contract_test(policy_factory: Callable[[], object], fixture: Fixture,
 
 
 def _run_episode(policy, index: int, ep: EpisodeFixture, budgets: Budgets,
-                 latencies_ms: list[float]) -> EpisodeResult:
+                 latencies_ms: list[float], *, api: PolicyApi) -> EpisodeResult:
     compute = 0.0
     steps_done = 0
     verdict: Verdict | None = None
@@ -115,7 +119,7 @@ def _run_episode(policy, index: int, ep: EpisodeFixture, budgets: Budgets,
     for step_idx, obs in enumerate(ep.steps):
         # Outside the participant-attributed region on purpose: a defective observation
         # is a fixture or harness fault and must not be scored against the policy.
-        validate_observation(obs)
+        api.validate_observation(obs)
 
         t = time.perf_counter()
         try:
@@ -142,7 +146,7 @@ def _run_episode(policy, index: int, ep: EpisodeFixture, budgets: Budgets,
                      f"{budgets.episode_compute_seconds:.1f}s")
             break
         try:
-            validate_action(action)
+            api.validate_action(action)
         except ContractViolation as exc:
             verdict, error = exc.verdict, str(exc)
             break

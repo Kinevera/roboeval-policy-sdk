@@ -14,3 +14,4 @@ Each record's own Status line carries the date it was accepted.
 | --- | --- | --- |
 | [0001](0001-factory-function-entrypoints.md) | Factory-function entrypoints | Accepted |
 | [0002](0002-optional-policy-base-class.md) | Optional `Policy` base class | Accepted |
+| [0003](0003-policy-api-openarm-code-v1.md) | A second Policy API, `openarm-code-v1` | Accepted |

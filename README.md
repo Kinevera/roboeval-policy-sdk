@@ -1,12 +1,31 @@
 # roboeval-policy-sdk
 
 The participant SDK for RoboEval robot-policy competitions. It defines the
-`openarm-v1` Policy API that every submission implements — the canonical
-`Observation` (camera images, proprioceptive state, task instruction), the
-action contract, and the typed verdicts the evaluator reports when a
+two Policy APIs every submission implements, `openarm-v1` (camera images,
+proprioceptive state, task instruction) and `openarm-code-v1` (the same, plus
+per-camera depth, intrinsics and `camera_to_base`; the actions are the same),
+the action contract, and the typed verdicts the evaluator reports when a
 submission violates it. Writing against this SDK is how you find out on your
 own machine, in seconds, what the graders would otherwise tell you hours
 later.
+
+## Policy APIs
+
+`policy_api` in `submission.yaml` names the API your policy implements.
+
+- `openarm-v1`: each observation is an `Observation` with `images` (four
+  cameras), `state` and `language`. Frozen.
+- `openarm-code-v1`: each observation is a `CodeObservation`: the same three
+  fields plus, per camera, `depth` (float32 metres), `intrinsics` (the pinhole
+  matrix K) and `camera_to_base` (the camera pose in the robot base frame).
+  Actions are unchanged. The field definitions, rules and verdicts are in
+  [docs/openarm-code-v1.md](docs/openarm-code-v1.md).
+
+The bundle directory is on `sys.path` only while the entry module executes;
+modules it imports then (and submodules of packages it imported) still resolve
+later. Threads are allowed. The contract test times only `predict`; compute a
+policy does in background threads is not timed per call, and an evaluator may
+account a policy's total CPU time per episode.
 
 ## The four commands
 
@@ -31,7 +50,8 @@ roboeval-sdk package . --out dist  # build the code.zip + SHA256SUMS you submit
 ```
 
 `test` takes `--fixture PATH` for a recorded `.npz` fixture (the default is a
-synthetic one, sized by `--episodes` and `--steps`) and `--device` (default
+synthetic one, sized by `--episodes` and `--steps`; for `openarm-code-v1` see
+`docs/openarm-code-v1.md`, `test` cannot run that API yet) and `--device` (default
 `cpu`). It reports load time, predict-latency percentiles, peak RSS, and one
 line per episode carrying the typed verdict when an episode ends early — the
 same validators and budget semantics the graders apply. `--image`, which runs
