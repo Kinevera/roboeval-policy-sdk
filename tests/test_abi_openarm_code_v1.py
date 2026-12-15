@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 
 import pytest
+
+from roboeval_policy_sdk.abi import openarm_code_v1, openarm_v1
 from roboeval_policy_sdk.abi.openarm_code_v1 import (
     ACTION_DIM,
     BASE_FRAME,
@@ -24,8 +26,6 @@ from roboeval_policy_sdk.abi.openarm_code_v1 import (
     STATE_LAYOUT,
     ContractSpec,
 )
-
-from roboeval_policy_sdk.abi import openarm_code_v1, openarm_v1
 
 # The one literal the frame name is pinned to; the name is a contract value.
 EXPECTED_BASE_FRAME = "arm_origin"
