@@ -42,5 +42,7 @@ Add a second Policy API, `openarm-code-v1`, next to the frozen one.
   `openarm-v1`. A fixture for `openarm-code-v1` must hold `CodeObservation` steps.
 - Messages for the same shared-field defect differ between the two APIs in wording (they name the
   same field and camera).
-- Until the code-v1 synthetic fixture and fixture format land (issue #4), `roboeval-sdk test` on an
-  `openarm-code-v1` bundle needs `--fixture`.
+- Until the code-v1 synthetic fixture and fixture format land (issue #4), `roboeval-sdk test` cannot
+  run an `openarm-code-v1` bundle: there is no synthetic fixture for it, and the `.npz` fixture
+  format does not yet carry depth or calibration, so `--fixture` does not help either. Test a code
+  policy from Python with `run_contract_test` and `CodeObservation` steps.

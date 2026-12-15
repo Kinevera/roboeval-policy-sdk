@@ -50,7 +50,8 @@ roboeval-sdk package . --out dist  # build the code.zip + SHA256SUMS you submit
 ```
 
 `test` takes `--fixture PATH` for a recorded `.npz` fixture (the default is a
-synthetic one, sized by `--episodes` and `--steps`) and `--device` (default
+synthetic one, sized by `--episodes` and `--steps`; for `openarm-code-v1` see
+`docs/openarm-code-v1.md`, `test` cannot run that API yet) and `--device` (default
 `cpu`). It reports load time, predict-latency percentiles, peak RSS, and one
 line per episode carrying the typed verdict when an episode ends early — the
 same validators and budget semantics the graders apply. `--image`, which runs
