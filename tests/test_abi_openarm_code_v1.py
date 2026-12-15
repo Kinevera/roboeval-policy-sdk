@@ -135,6 +135,7 @@ def test_spec_refuses_a_wrong_value_at_construction_and_names_the_field(field, v
     [
         ("state_layout", [("left_arm", 7), ("left_gripper", 1)]),
         ("state_layout", [["left_arm", 7], ["left_gripper", 1]]),
+        ("state_layout", (["left_arm", 7], ["left_gripper", 1])),
         ("state_layout", None),
         ("state_layout", "left_arm"),
         ("state_layout", (("left_arm", "7"), ("left_gripper", 1))),
