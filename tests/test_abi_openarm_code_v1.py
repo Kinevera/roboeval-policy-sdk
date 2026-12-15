@@ -99,7 +99,9 @@ def test_spec_rejects_inconsistent_fields():
 
 
 def test_module_imports_only_stdlib_numpy_and_the_sdk():
-    for module in (openarm_code_v1,):
+    from roboeval_policy_sdk.abi import registry
+
+    for module in (openarm_code_v1, registry):
         path = Path(module.__file__)
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
