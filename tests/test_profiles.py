@@ -103,3 +103,12 @@ def test_cli_validate_rejects_an_unknown_profile(tmp_path):
     assert r.exit_code == 1
     assert "[unknown_profile]" in r.stderr
     assert r.stdout == ""
+
+
+def test_profile_docs_list_every_profile():
+    from pathlib import Path
+    doc = Path(__file__).resolve().parents[1] / "docs" / "runtime-profiles.md"
+    text = doc.read_text(encoding="utf-8")
+    for name in list_profiles():
+        assert f"`{name}`" in text
+    assert ">=1.26,<3" in text
