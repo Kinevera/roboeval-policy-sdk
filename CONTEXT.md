@@ -42,6 +42,14 @@ _Avoid_: positional calling convention, typed dispatch
 The typed classification of a contract failure (wrong shape, non-finite, deadline, …) attached to every `ContractViolation` and recorded per episode.
 _Avoid_: bare exception, untyped error string
 
+**Self-verdict**:
+A policy's optional claim about its own episode, returned by `verdict()` as `{outcome: done|failed, reason}`; recorded with the runner's step and a status (`ok`, `absent`, `malformed`, `error`), never used for scoring.
+_Avoid_: Verdict (the contract-failure taxonomy), success, result
+
+**Episode report**:
+A policy's optional JSON object from `episode_report()`, requested once per episode, bounded at 1 048 576 bytes inclusive; recorded as a status (`ok`, `absent`, `error`, `not_json`, `too_large`) and a size.
+_Avoid_: log upload, evaluator record
+
 **Contract Test**:
 The local replay of a fixture through a policy under compute budgets (`roboeval-sdk test`), enforcing the same validators and budget semantics as scored evaluation.
 _Avoid_: simulator smoke test, cloud preflight
@@ -86,6 +94,8 @@ _Avoid_: raw internal traceback, sanitized-into-uselessness error
 - "`openarm-v2`" is not a Policy API: the OpenArm v2 model is the robot both APIs describe; the APIs are `openarm-v1` and `openarm-code-v1`.
 - `BASE_FRAME` ("`arm_origin`") names the OpenArm v2 bimanual model's root frame, the frame `camera_to_base` maps into; it is one name for one frame, not a choice between names.
 - Profile pins vs ranges: unfrozen profiles may hold ranges, frozen profiles hold exact pins (owner, 2026-12-15); RoboEval monorepo ADR-0005's "exact pins" describes frozen profiles.
+- "Verdict" vs "self-verdict": a **Verdict** is the harness's typed contract failure and ends an episode; a **self-verdict** is the policy's claim and changes nothing. A bad self-verdict is a status, never a Verdict.
+- Self-verdict and episode report decisions (ADR-0004): both methods apply to both Policy APIs with no version change; `verdict()` is polled by the evaluator's rule (stop at the first non-`None` return or the first raise, and that first value decides `ok` or `malformed`), replacing the issue's "called after every predict"; reasons lose Unicode categories Cc, Cs, Zl and Zp before the 512-character cut; a report is a JSON object, at most 1 048 576 bytes inclusive of `json.dumps(report, allow_nan=False)` as UTF-8, and `None` means absent; a verdict in the step that ends the episode is kept; the report is requested after any episode verdict, including a failed `reset()`; the checks are public in `roboeval_policy_sdk.contract.self_verdict`.
 - Fixture strictness (owner, 2026-12-15): extra fixture members and meta keys are ignored; a member's leading axis must equal its episode's `n_steps` (else `unreadable fixture`); there is no size cap, sizes are documented in `docs/fixture-format.md`.
 
 ## Recorded decisions

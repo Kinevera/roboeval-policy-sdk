@@ -81,4 +81,54 @@ Exit codes are uniform: `0` success (`PASS` for `test`), `1` validation issues
 or a contract-test `FAIL`, `2` a tool error — including `--image` until the
 images ship.
 
+## Optional self-verdict and episode report
+
+A policy may also define two optional methods. Both are **claims** the policy makes about
+itself: the evaluator never uses them for success, and `PASS`/`FAIL` never depends on what they return
+(their time counts like any other time the policy spends in a step). A
+missing method is fine; the optional `Policy` base class has no-op versions that return `None`.
+
+- `verdict()` returns `None` until the policy has decided, then
+  `{"outcome": "done" | "failed", "reason": str}` and nothing else (no step: the harness records its
+  own).
+- `episode_report()` returns a JSON object (a `dict`), or `None`.
+
+`verdict()` is called after `predict()` until it first returns something other than `None`, or
+raises; that first value decides, and it is not called again in that episode. (The issue text
+that proposed this feature says "called after every predict"; the evaluator's rule, which the
+contract test mirrors, replaced it.) It runs inside the timed region of the step, so a slow
+`verdict()` counts toward the `predict` deadline and the episode compute budget. The step
+recorded is the 0-based index of the `predict()` call after which `verdict()` answered, and a
+verdict returned in the step that ends the episode is kept. The reason loses control
+characters (Unicode categories Cc, Cs, Zl and Zp) and is then cut to 512 characters.
+
+`episode_report()` is requested once at the end of each episode, also after an episode ended
+with a typed verdict or a failed `reset()`, and is not timed. It may be at most 1 048 576 bytes
+(inclusive) of `json.dumps(report, allow_nan=False)` encoded as UTF-8. That measure escapes
+non-ASCII text, so a character costs 6 bytes (12 above the Basic Multilingual Plane), not its
+UTF-8 length. A report that is not a JSON object, or does not serialise (NaN, `numpy.float32`,
+cycles, arbitrary objects), is refused.
+
+The contract test records the result on each `EpisodeResult`:
+
+| field | meaning |
+| --- | --- |
+| `policy_verdict` | `{"outcome", "reason"}` (reason sanitized), or `None` |
+| `policy_verdict_step` | 0-based `predict()` index of that verdict, or `None` |
+| `policy_verdict_status` | `ok`, `absent`, `malformed`, `error` |
+| `policy_report_status` | `ok`, `absent`, `error`, `not_json`, `too_large` |
+| `policy_report_bytes` | measured size for `ok` and `too_large`, else `None` |
+
+A bad self-verdict is a status, never a `Verdict`. `roboeval-sdk test` prints one line after
+each episode: `  self-verdict: <outcome> at step <k>: <reason>` when the status is `ok`, otherwise
+`  self-verdict: absent`, `malformed` or `error`; when the report was refused it adds
+`  report: <status>` (with ` (<n> bytes)` when the size is known). The checks live in
+`roboeval_policy_sdk.contract.self_verdict` (`sanitize_reason`, `normalize_verdict`,
+`measure_report`, `REPORT_LIMIT_BYTES`, `REASON_LIMIT_CHARS`).
+
+A 0.1.0 policy that already has an unrelated attribute named `verdict` or `episode_report` is now
+called by the contract test; the call is recorded as a status and never decides `PASS`/`FAIL` by its
+return value, but a slow `verdict` is timed with `predict` and counts like any other time the policy
+spends in the step (it can end the episode with a deadline failure).
+
 Licensed under Apache-2.0.
