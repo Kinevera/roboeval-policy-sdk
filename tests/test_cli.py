@@ -297,3 +297,24 @@ def test_validate_findings_go_to_stderr_so_stdout_stays_pipeable(tmp_path):
     assert r.exit_code == 1
     assert "[manifest]" in r.stderr
     assert r.stdout == ""
+
+
+def _code_v1_bundle(tmp_path):
+    bundle = make_bundle(tmp_path)
+    manifest = (bundle / "submission.yaml").read_text()
+    (bundle / "submission.yaml").write_text(
+        manifest.replace("policy_api: openarm-v1", "policy_api: openarm-code-v1"))
+    return bundle
+
+
+def test_validate_and_package_a_code_v1_bundle(tmp_path):
+    runner = CliRunner()
+    bundle = _code_v1_bundle(tmp_path)
+    r = runner.invoke(cli, ["validate", str(bundle)])
+    assert r.exit_code == 0, r.output
+    assert "OK: bundle is valid" in r.output
+    out = tmp_path / "dist"
+    r = runner.invoke(cli, ["package", str(bundle), "--out", str(out)])
+    assert r.exit_code == 0, r.output
+    assert (out / "code.zip").is_file() and (out / "SHA256SUMS").is_file()
+    assert "code.zip sha256:" in r.output
