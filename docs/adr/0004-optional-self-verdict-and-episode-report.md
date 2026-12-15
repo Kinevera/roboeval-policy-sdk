@@ -2,6 +2,9 @@
 
 Status: Accepted (2026-12-15)
 
+Amended (2026-12-15, issue #15): a `SystemExit` raised by `verdict()` or `episode_report()` is
+`error` and also ends the episode with `policy_error`; see the bullets below.
+
 ## Context
 
 A policy often knows better than the harness whether it finished its task, and a participant
@@ -34,7 +37,9 @@ status, never a `Verdict`.
 - **Timing.** `verdict()` runs inside the timed region of the step, so a slow `verdict()` counts
   toward the `predict` deadline, the latency list and the episode compute budget. A verdict
   returned in the step whose action then ends the episode is kept with that step. A raising
-  `verdict()` never becomes a contract verdict.
+  `verdict()` never becomes a contract verdict. The one exception is a `SystemExit`: it is status
+  `error` and also ends the episode at that step with `policy_error` (the step is not counted
+  and not timed), because an exit request must not let a run pass.
 - **Reason.** Characters in Unicode categories Cc, Cs, Zl and Zp are removed, then the reason is
   cut to 512 characters (code points). Cs (lone surrogates) cannot be encoded as UTF-8 and crash a
   UTF-8 terminal; Zl and Zp are line breaks, so the CLI prints one line per episode. The stored
@@ -48,7 +53,9 @@ status, never a `Verdict`.
   `ensure_ascii=True`, so non-ASCII text costs 6 bytes per BMP character and 12 per astral one.
   Statuses: `ok`, `absent` (no method, non-callable, or `None`), `error` (raised), `not_json`
   (not a `dict`, or it does not serialise: NaN, `numpy.float32`, cycles, nesting deeper than the
-  interpreter's JSON encoder accepts) and `too_large`.
+  interpreter's JSON encoder accepts) and `too_large`. A `SystemExit` from the call, or from
+  participant code run while measuring the report, is `error` and also `policy_error` on an
+  episode that had no verdict yet; an earlier verdict is kept.
 - **Fields.** `EpisodeResult` gains `policy_verdict`, `policy_verdict_step`,
   `policy_verdict_status`, `policy_report_status` and `policy_report_bytes`, with defaults that
   keep existing constructions valid.
@@ -71,8 +78,14 @@ status, never a `Verdict`.
   `PASS`/`FAIL` by its return value. Its time counts like any other time the policy spends in the
   step, so a slow one can end the episode with a deadline failure.
 - `PASS`/`FAIL` is the same with and without the methods for cheap methods, whatever they return
-  or raise. The one intended exception is a slow `verdict()`, which counts toward the `predict`
-  deadline.
+  or raise. The intended exceptions are a slow `verdict()`, which counts toward the `predict`
+  deadline, and a `SystemExit` from either method, which fails the run as `policy_error`. A
+  `SystemExit` is treated like an `Exception` wherever policy code runs (import: `bad_entrypoint`;
+  factory, `reset()`, `predict()`: `policy_error`), and from `close()` it sets the report's
+  `close_verdict` and `close_error` (an `Exception` from `close()` is still ignored).
+  `KeyboardInterrupt` and every other `BaseException` still propagate. This repository cannot
+  show what the evaluator itself does with a `SystemExit`; this behaviour is a decision of the
+  local contract test and must be confirmed against the evaluator.
 - `verdict()` and `episode_report()` run in process with no time limit and no JSON depth limit
   locally: a hanging method blocks the local run, as a hanging `predict()` does. The evaluator may
   add limits of its own (a time ceiling for the report, a depth limit, error-message fields); the

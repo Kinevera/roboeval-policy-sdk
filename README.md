@@ -77,10 +77,18 @@ Exit codes are uniform: `0` success (`PASS` for `test`), `1` validation issues
 or a contract-test `FAIL`, `2` a tool error — including `--image` until the
 images ship.
 
+A `SystemExit` raised by your code (at import, in the factory, `reset()`, `predict()`,
+`verdict()`, `episode_report()` or `close()`) never sets the exit code: it is `policy_error`
+(`bad_entrypoint` at import) and the run is a `FAIL` (exit 1), whatever code or text it carried.
+Ctrl-C (`KeyboardInterrupt`) still stops the tool. A script should require the `PASS` line as well
+as exit `0`: a process exit that Python cannot intercept (`os._exit`, a signal, `sys.exit` in a
+thread) is not seen by the tool.
+
 ## Optional self-verdict and episode report
 
 A policy may also define two optional methods. Both are **claims** the policy makes about
-itself: the evaluator never uses them for success, and `PASS`/`FAIL` never depends on what they return
+itself: the evaluator never uses them for success, and `PASS`/`FAIL` never depends on what they return; a `SystemExit` from either is
+recorded as status `error` and ends the episode with `policy_error`
 (their time counts like any other time the policy spends in a step). A
 missing method is fine; the optional `Policy` base class has no-op versions that return `None`.
 
