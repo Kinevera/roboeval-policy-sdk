@@ -759,12 +759,15 @@ def test_the_state_type_is_checked_before_its_shape_and_dtype():
     assert _violation(obs).verdict is V.BAD_OBSERVATION
 
 
-@pytest.mark.parametrize("make", [lambda: np.zeros(15, np.float32), lambda: np.zeros(16)],
-                         ids=["shape", "dtype"])
-def test_state_shape_and_dtype_checks_are_unchanged(make):
+@pytest.mark.parametrize(
+    ("make", "verdict"),
+    [(lambda: np.zeros(15, np.float32), V.WRONG_SHAPE), (lambda: np.zeros(16), V.WRONG_DTYPE)],
+    ids=["shape", "dtype"],
+)
+def test_state_shape_and_dtype_checks_are_unchanged(make, verdict):
     obs = make_code_observation()
     obs.state = make()
-    assert _violation(obs).verdict in (V.WRONG_SHAPE, V.WRONG_DTYPE)
+    assert _violation(obs).verdict is verdict
 
 
 class _HideIter(dict):
