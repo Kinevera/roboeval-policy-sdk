@@ -112,3 +112,11 @@ def test_profile_docs_list_every_profile():
     for name in list_profiles():
         assert f"`{name}`" in text
     assert ">=1.26,<3" in text
+
+
+def test_package_does_not_refuse_an_unknown_profile(tmp_path):
+    bundle = _bundle_naming(tmp_path, "nope")
+    out = tmp_path / "dist"
+    r = CliRunner().invoke(cli, ["package", str(bundle), "--out", str(out)])
+    assert r.exit_code == 0, r.output
+    assert (out / "code.zip").is_file()
