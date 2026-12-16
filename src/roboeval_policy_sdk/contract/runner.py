@@ -4,9 +4,12 @@ Mirrors the trusted evaluator's enforcement (same validators, same budget
 semantics) so local results predict scored-run behavior.
 
 Error attribution is two-tier and deliberate. Participant code — the factory,
-`reset`, `predict`, and the optional `verdict()` and `episode_report()` — is wrapped so any
-exception becomes a typed verdict on the report (for `verdict()` and `episode_report()`, a
-status instead). Everything else (fixture data, the validators, this module's own
+`reset`, `predict` (and the action it returns, while it is validated), `close`, and the optional `verdict()` and `episode_report()` — is wrapped
+so any exception becomes a typed verdict on the report (for `verdict()` and `episode_report()`,
+a status first). A `SystemExit` raised there is treated as an exception, not as a request to
+leave this tool: it is `policy_error` where it happened (for `close`, on `close_verdict`), and
+the run goes on. `KeyboardInterrupt` and every other exit that is not an `Exception` still propagate.
+Everything else (fixture data, the validators, this module's own
 bookkeeping) is evaluator territory: a failure there propagates out of
 `run_contract_test` rather than being blamed on the policy.
 
@@ -65,7 +68,7 @@ def run_contract_test(policy_factory: Callable[[], object], fixture: Fixture,
             report.load_verdict = exc.verdict
             report.load_error = str(exc)
             return report
-        except Exception:  # noqa: BLE001 - constructing the policy is participant code
+        except (Exception, SystemExit):  # noqa: BLE001 - constructing the policy is participant code
             report.load_seconds = time.perf_counter() - t0
             report.load_verdict = Verdict.POLICY_ERROR
             # Negative limit: keep the *innermost* frames. A positive limit keeps this
@@ -96,10 +99,18 @@ def run_contract_test(policy_factory: Callable[[], object], fixture: Fixture,
         # Teardown belongs on every exit path: load timeout, bad entrypoint, a fixture
         # fault propagating out, or a clean run.
         if policy is not None:
-            close = getattr(policy, "close", None)
-            if callable(close):
-                with contextlib.suppress(Exception):
-                    close()
+            # An Exception from close() stays ignored; a SystemExit fails the run. The look-up
+            # of `close` is participant code too (a property, __getattr__), so it sits inside
+            # the same guard. Nothing here returns, so a fixture fault propagating through this
+            # finally still does.
+            try:
+                close = getattr(policy, "close", None)
+                if callable(close):
+                    with contextlib.suppress(Exception):
+                        close()
+            except SystemExit:
+                report.close_verdict = Verdict.POLICY_ERROR
+                report.close_error = traceback.format_exc(limit=-8)
         report.peak_rss_mb = _peak_rss_mb()
 
 
@@ -115,14 +126,14 @@ def _run_episode(policy, index: int, ep: EpisodeFixture, budgets: Budgets,
     try:
         smart_call(policy.reset, {"seed": ep.seed})
     except ContractViolation as exc:
-        return probe.finish(EpisodeResult(index=index, seed=ep.seed, steps_completed=0,
-                                          verdict=exc.verdict, error=str(exc),
-                                          compute_seconds=0.0))
-    except Exception:  # noqa: BLE001 - reset is participant code
-        return probe.finish(EpisodeResult(index=index, seed=ep.seed, steps_completed=0,
-                                          verdict=Verdict.POLICY_ERROR,
-                                          error=traceback.format_exc(limit=-8),
-                                          compute_seconds=0.0))
+        return _finish(probe, EpisodeResult(index=index, seed=ep.seed, steps_completed=0,
+                                            verdict=exc.verdict, error=str(exc),
+                                            compute_seconds=0.0))
+    except (Exception, SystemExit):  # noqa: BLE001 - reset is participant code
+        return _finish(probe, EpisodeResult(index=index, seed=ep.seed, steps_completed=0,
+                                            verdict=Verdict.POLICY_ERROR,
+                                            error=traceback.format_exc(limit=-8),
+                                            compute_seconds=0.0))
 
     for step_idx, obs in enumerate(ep.steps):
         # Outside the participant-attributed region on purpose: a defective observation
@@ -135,10 +146,16 @@ def _run_episode(policy, index: int, ep: EpisodeFixture, budgets: Budgets,
         except ContractViolation as exc:
             verdict, error = exc.verdict, str(exc)
             break
-        except Exception:  # noqa: BLE001 - any other predict failure is the policy's
+        except (Exception, SystemExit):  # noqa: BLE001 - any other predict failure is the policy's
             verdict, error = Verdict.POLICY_ERROR, traceback.format_exc(limit=-8)
             break
-        probe.poll(step_idx)  # verdict() is timed with predict; it never raises out of here
+        try:
+            probe.poll(step_idx)  # verdict() is timed with predict; only a SystemExit comes out
+        except SystemExit:
+            # Already recorded as status "error"; it also ends the episode, and this step is
+            # neither counted nor timed, the same as a predict() that raises.
+            verdict, error = Verdict.POLICY_ERROR, traceback.format_exc(limit=-8)
+            break
         dt = time.perf_counter() - t
         latencies_ms.append(dt * 1000.0)
         compute += dt
@@ -159,7 +176,28 @@ def _run_episode(policy, index: int, ep: EpisodeFixture, budgets: Budgets,
         except ContractViolation as exc:
             verdict, error = exc.verdict, str(exc)
             break
+        except SystemExit:
+            # The returned action is participant code while it is converted (__array__, __len__,
+            # __getitem__): the same object from predict_chunk is caught inside predict. The
+            # validators themselves never exit, so no fixture fault is blamed on the policy.
+            # Only SystemExit: what an Exception from a validator does is unchanged.
+            verdict, error = Verdict.POLICY_ERROR, traceback.format_exc(limit=-8)
+            break
         steps_done += 1
 
-    return probe.finish(EpisodeResult(index=index, seed=ep.seed, steps_completed=steps_done,
-                                      verdict=verdict, error=error, compute_seconds=compute))
+    return _finish(probe, EpisodeResult(index=index, seed=ep.seed, steps_completed=steps_done,
+                                        verdict=verdict, error=error, compute_seconds=compute))
+
+
+def _finish(probe: VerdictProbe, result: EpisodeResult) -> EpisodeResult:
+    """probe.finish(result), where a SystemExit from episode_report() is policy_error.
+
+    An earlier verdict on the episode is kept: the exit only decides an episode that had none.
+    """
+    try:
+        return probe.finish(result)
+    except SystemExit:
+        if result.verdict is None:
+            result.verdict = Verdict.POLICY_ERROR
+            result.error = traceback.format_exc(limit=-8)
+        return result

@@ -46,7 +46,7 @@ def load_entrypoint(code_dir: str | Path, entrypoint: str):
     sys.path.insert(0, str(code_dir))
     try:
         spec.loader.exec_module(module)
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:  # a module-level sys.exit() is a failed import too
         raise ContractViolation(
             Verdict.BAD_ENTRYPOINT, f"entrypoint module failed to import: {exc!r}") from exc
     finally:
@@ -54,7 +54,12 @@ def load_entrypoint(code_dir: str | Path, entrypoint: str):
         # resulting ValueError would replace the BAD_ENTRYPOINT verdict being raised above.
         with contextlib.suppress(ValueError):
             sys.path.remove(str(code_dir))
-    target = getattr(module, name, None)
+    try:
+        target = getattr(module, name, None)
+    except SystemExit as exc:  # a module-level __getattr__ is participant code too
+        raise ContractViolation(
+            Verdict.BAD_ENTRYPOINT,
+            f"entrypoint {name!r} look-up in {module_file.name} failed: {exc!r}") from exc
     if target is None:
         raise ContractViolation(
             Verdict.BAD_ENTRYPOINT, f"entrypoint {name!r} not found in {module_file.name}")
