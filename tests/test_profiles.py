@@ -120,3 +120,18 @@ def test_package_does_not_refuse_an_unknown_profile(tmp_path):
     r = CliRunner().invoke(cli, ["package", str(bundle), "--out", str(out)])
     assert r.exit_code == 0, r.output
     assert (out / "code.zip").is_file()
+
+
+def test_validator_shows_the_registry_import_error_not_an_unbound_name(tmp_path, monkeypatch):
+    import sys
+
+    from roboeval_policy_sdk.submission.validator import validate_bundle
+    from tests.test_validator import make_bundle
+
+    # A registry that cannot be imported is a broken install, not an unknown profile: the
+    # import's own error reaches the caller (it used to end in an UnboundLocalError).
+    monkeypatch.setitem(sys.modules, "roboeval_policy_sdk.profiles.registry", None)
+    with pytest.raises(ImportError) as info:
+        validate_bundle(make_bundle(tmp_path), check_entrypoint_import=False)
+    assert not isinstance(info.value, UnboundLocalError)
+    assert "roboeval_policy_sdk.profiles.registry" in str(info.value)
