@@ -147,7 +147,7 @@ each episode: `  self-verdict: <outcome> at step <k>: <reason>` when the status 
 `roboeval_policy_sdk.contract.self_verdict` (`sanitize_reason`, `normalize_verdict`,
 `measure_report`, `REPORT_LIMIT_BYTES`, `REASON_LIMIT_CHARS`).
 
-A 0.1.0 policy that already has an unrelated attribute named `verdict` or `episode_report` is now
+A 0.1.0 policy that already has an unrelated callable attribute named `verdict` or `episode_report` is now
 called by the contract test; the call is recorded as a status and never decides `PASS`/`FAIL` by its
 return value, but a slow `verdict` is timed with `predict` and counts like any other time the policy
 spends in the step (it can end the episode with a deadline failure).
