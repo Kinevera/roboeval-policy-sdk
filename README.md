@@ -18,7 +18,7 @@ later.
 - `openarm-code-v1`: each observation is a `CodeObservation`: the same three
   fields plus, per camera, `depth` (float32 metres), `intrinsics` (the pinhole
   matrix K) and `camera_to_base` (the camera pose in the robot base frame).
-  Actions are unchanged. The field definitions, rules and verdicts are in
+  Actions are unchanged. Frozen from 0.2.0. The field definitions, rules and verdicts are in
   [docs/openarm-code-v1.md](docs/openarm-code-v1.md).
 
 Fixtures for both APIs share one format, described in
@@ -27,16 +27,17 @@ fixture of the other Policy API (exit 2).
 
 The bundle directory is on `sys.path` only while the entry module executes;
 modules it imports then (and submodules of packages it imported) still resolve
-later. Threads are allowed. The contract test times only `predict`; compute a
+later. Threads are allowed. The contract test times `predict` (and an optional `verdict()`, see below); compute a
 policy does in background threads is not timed per call, and an evaluator may
 account a policy's total CPU time per episode.
 
 ## The four commands
 
-Install the SDK and scaffold a submission bundle:
+The SDK is not on a package index: install it from a release tag. Then scaffold a
+submission bundle:
 
 ```bash
-pip install roboeval-policy-sdk
+pip install "roboeval-policy-sdk @ git+https://github.com/Kinevera/roboeval-policy-sdk@v0.2.0"
 roboeval-sdk init my-submission
 cd my-submission
 ```
@@ -146,9 +147,14 @@ each episode: `  self-verdict: <outcome> at step <k>: <reason>` when the status 
 `roboeval_policy_sdk.contract.self_verdict` (`sanitize_reason`, `normalize_verdict`,
 `measure_report`, `REPORT_LIMIT_BYTES`, `REASON_LIMIT_CHARS`).
 
-A 0.1.0 policy that already has an unrelated attribute named `verdict` or `episode_report` is now
+A 0.1.0 policy that already has an unrelated callable attribute named `verdict` or `episode_report` is now
 called by the contract test; the call is recorded as a status and never decides `PASS`/`FAIL` by its
 return value, but a slow `verdict` is timed with `predict` and counts like any other time the policy
 spends in the step (it can end the episode with a deadline failure).
+
+Release 0.2.0 supports the Policy APIs `openarm-v1` and `openarm-code-v1`;
+[CHANGELOG.md](CHANGELOG.md) lists the changes. The decision to publish `openarm-code-v1`
+(2026-11-27) is recorded in [ADR-0003](docs/adr/0003-policy-api-openarm-code-v1.md) and in
+[CONTEXT.md](CONTEXT.md).
 
 Licensed under Apache-2.0.

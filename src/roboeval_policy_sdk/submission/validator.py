@@ -33,10 +33,10 @@ def validate_bundle(bundle_dir: str | Path, check_entrypoint_import: bool = True
     except ParticipantVisibleError as exc:
         return [Issue("manifest", str(exc))]
 
+    from roboeval_policy_sdk.profiles.registry import get_profile, list_profiles
     try:
-        from roboeval_policy_sdk.profiles.registry import get_profile, list_profiles
         get_profile(manifest.runtime_profile)
-    except (ImportError, KeyError):
+    except KeyError:
         issues.append(Issue(
             "unknown_profile",
             f"runtime profile {manifest.runtime_profile!r} is not a known profile "

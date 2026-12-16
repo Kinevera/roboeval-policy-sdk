@@ -14,9 +14,12 @@ carries the rules that must hold inside this repo.
   paths in tracked files.
 - `src/roboeval_policy_sdk/abi/openarm_v1.py` holds **frozen contract
   values**, and the `Verdict` taxonomy in `src/roboeval_policy_sdk/errors.py`
-  is frozen with it. Either changes only with a Policy API version decision
-  recorded by the user — never as a drive-by edit, never to make a test
-  pass.
+  is frozen with it. From 0.2.0 on,
+  `src/roboeval_policy_sdk/abi/openarm_code_v1.py` is frozen too (a byte pin
+  in `tests/test_frozen_contract.py`; `errors.py` has no byte pin, its 11
+  `Verdict` members are pinned). Any of them changes only with a Policy API
+  version decision recorded by the user — never as a drive-by edit, never to
+  make a test pass.
 - Validators never coerce silently. Every contract failure raises
   `ContractViolation` with a typed `Verdict`. Chunked and non-chunked
   policies must receive identical treatment (same verdicts for the same
