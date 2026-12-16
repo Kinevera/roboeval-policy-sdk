@@ -315,3 +315,136 @@ def test_keyboard_interrupt_while_checking_a_verdict_still_propagates():
 
     with pytest.raises(KeyboardInterrupt):
         run_contract_test(P, FX)
+
+
+# --- the returned action is participant code while it is validated; the close look-up too -----
+
+class _ArrayExits:
+    def __array__(self, *args, **kwargs):
+        raise SystemExit(3)
+
+
+class _LenExits:
+    def __len__(self):
+        raise SystemExit(3)
+
+    def __getitem__(self, index):
+        return 0.0
+
+
+class _GetitemExits:
+    def __len__(self):
+        return 16
+
+    def __getitem__(self, index):
+        raise SystemExit(3)
+
+
+ACTION_EXITS = [_ArrayExits, _LenExits, _GetitemExits]
+
+
+def _verdict_shape(report):
+    return [(e.verdict, e.steps_completed, e.policy_verdict_status, e.policy_report_status)
+            for e in report.episodes]
+
+
+@pytest.mark.parametrize("action_cls", ACTION_EXITS)
+def test_system_exit_while_the_action_is_validated_has_plain_and_chunked_parity(api_fx, action_cls):
+    class PlainP(Plain):
+        def predict(self, observation):
+            return action_cls()
+
+    class Chunk(ChunkedPolicy):
+        def predict_chunk(self, observation):
+            return action_cls()
+
+    plain = run_contract_test(PlainP, api_fx)
+    chunked = run_contract_test(Chunk, api_fx)
+    assert _verdict_shape(plain) == _verdict_shape(chunked)
+    assert len(plain.episodes) == len(chunked.episodes) == 2
+    if action_cls is _LenExits:
+        # numpy swallows an exit raised by __len__ while it looks for a sequence: no exit
+        # reaches the runner, the object is a 0-d array, and both paths say wrong_shape.
+        assert plain.episodes[0].verdict is Verdict.WRONG_SHAPE
+        return
+    assert plain.episodes[0].verdict is Verdict.POLICY_ERROR
+    assert plain.episodes[0].steps_completed == 0
+    assert _last_line(plain.episodes[0].error) == _last_line(chunked.episodes[0].error) \
+        == "SystemExit: 3"
+    assert not plain.passed and not chunked.passed
+
+
+def test_an_exception_while_the_action_is_validated_is_not_changed_by_the_guard():
+    class Boom:
+        def __array__(self, *args, **kwargs):
+            raise RuntimeError("from the action")
+
+    class P(Plain):
+        def predict(self, observation):
+            return Boom()
+
+    with pytest.raises(RuntimeError, match="from the action"):
+        run_contract_test(P, FX)
+
+
+@pytest.mark.parametrize("base", [KeyboardInterrupt, _Custom], ids=["keyboard", "custom"])
+def test_other_base_exceptions_while_the_action_is_validated_still_propagate(base):
+    class Boom:
+        def __array__(self, *args, **kwargs):
+            raise base()
+
+    class P(Plain):
+        def predict(self, observation):
+            return Boom()
+
+    with pytest.raises(base):
+        run_contract_test(P, FX)
+
+
+def _close_lookup_exits(kind, e):
+    if kind == "property":
+        return type("P", (Plain,), {"close": property(lambda self: (_ for _ in ()).throw(e))})
+
+    def __getattr__(self, name):
+        if name == "close":
+            raise e
+        raise AttributeError(name)
+    return type("P", (Plain,), {"__getattr__": __getattr__})
+
+
+@pytest.mark.parametrize("kind", ["property", "getattr"])
+def test_system_exit_while_looking_up_close_is_close_policy_error(api_fx, kind, exc):
+    report = run_contract_test(_close_lookup_exits(kind, exc), api_fx)
+    assert report.close_verdict is Verdict.POLICY_ERROR
+    assert _last_line(report.close_error) == _expected_line(exc)
+    assert [e.verdict for e in report.episodes] == [None, None]
+    assert not report.passed
+
+
+@pytest.mark.parametrize("kind", ["property", "getattr"])
+@pytest.mark.parametrize("base", [KeyboardInterrupt(), GeneratorExit(), _Custom()],
+                         ids=["keyboard", "generator_exit", "custom"])
+def test_other_base_exceptions_while_looking_up_close_still_propagate(kind, base):
+    with pytest.raises(type(base)):
+        run_contract_test(_close_lookup_exits(kind, base), FX)
+
+
+def test_system_exit_while_looking_up_close_does_not_mask_a_fixture_fault():
+    bad = make_synthetic_fixture(n_episodes=1, n_steps=1, seed=0)
+    bad.episodes[0].steps[0].state = bad.episodes[0].steps[0].state[:3]
+    with pytest.raises(ContractViolation):
+        run_contract_test(_close_lookup_exits("property", SystemExit(0)), bad)
+
+
+def test_system_exit_from_episode_report_after_a_reset_contract_violation_keeps_that_verdict():
+    class P(Plain):
+        def reset(self, seed=None):
+            raise ContractViolation(Verdict.WRONG_SHAPE, "reset said so")
+
+        def episode_report(self):
+            raise SystemExit(0)
+
+    report = run_contract_test(P, FX)
+    for e in report.episodes:
+        assert (e.verdict, e.policy_report_status, e.error) == (
+            Verdict.WRONG_SHAPE, "error", "reset said so")

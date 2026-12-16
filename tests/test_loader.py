@@ -265,3 +265,17 @@ def test_keyboard_interrupt_at_import_still_propagates(tmp_path):
     (tmp_path / "policy.py").write_text("raise KeyboardInterrupt\n")
     with pytest.raises(KeyboardInterrupt):
         load_entrypoint(tmp_path, "policy:Policy")
+
+
+def test_system_exit_from_a_module_getattr_is_bad_entrypoint(tmp_path):
+    (tmp_path / "policy.py").write_text(
+        "import sys\n\n\ndef __getattr__(name):\n    sys.exit(0)\n")
+    with pytest.raises(ContractViolation) as ei:
+        load_entrypoint(tmp_path, "policy:Policy")
+    assert ei.value.verdict is Verdict.BAD_ENTRYPOINT
+
+
+def test_keyboard_interrupt_from_a_module_getattr_still_propagates(tmp_path):
+    (tmp_path / "policy.py").write_text("def __getattr__(name):\n    raise KeyboardInterrupt\n")
+    with pytest.raises(KeyboardInterrupt):
+        load_entrypoint(tmp_path, "policy:Policy")
