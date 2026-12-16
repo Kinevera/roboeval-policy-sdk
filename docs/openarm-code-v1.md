@@ -15,12 +15,11 @@ The module uses only the standard library, numpy and this SDK. It adds no verdic
 `policy_api` in `submission.yaml` selects the API: `openarm-v1` or `openarm-code-v1`.
 `roboeval-sdk validate` and `package` accept both. `roboeval-sdk test` uses the synthetic
 fixture of the bundle's API and refuses a `--fixture` recorded for the other API with exit
-code 2. In this version `roboeval-sdk test` cannot run an `openarm-code-v1` bundle: there is
-no synthetic `openarm-code-v1` fixture, and the `.npz` fixture format does not yet carry depth
-or calibration, so `--fixture` does not help either (issue #4 adds both). To test a code
-policy today, call `run_contract_test` from Python with a `Fixture` whose steps are
-`CodeObservation`s. `run_contract_test` validates with the Policy API named by the fixture,
-so every step of an `openarm-code-v1` fixture must be a `CodeObservation`.
+code 2. For `openarm-code-v1` the synthetic fixture has random images, a depth plane with a
+band of invalid pixels, and fixed K and T; the file format is in
+[fixture-format.md](fixture-format.md). To drive a policy from Python, call
+`run_contract_test` with a `Fixture` whose steps are `CodeObservation`s.
+`run_contract_test` validates with the Policy API named by the fixture, so every step of an `openarm-code-v1` fixture must be a `CodeObservation`.
 
 ## `ContractSpec`
 

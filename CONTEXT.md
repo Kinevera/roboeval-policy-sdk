@@ -55,7 +55,7 @@ The local replay of a fixture through a policy under compute budgets (`roboeval-
 _Avoid_: simulator smoke test, cloud preflight
 
 **Fixture**:
-A recorded or synthetic sequence of canonical observations (single `.npz`, no pickle) used by the Contract Test.
+A recorded or synthetic sequence of observations of one Policy API (single `.npz`, no pickle; `openarm-code-v1` fixtures add per-camera depth, K and T members) used by the Contract Test.
 _Avoid_: benchmark episode, hidden evaluation data
 
 **Budgets**:
@@ -96,6 +96,7 @@ _Avoid_: raw internal traceback, sanitized-into-uselessness error
 - Profile pins vs ranges: unfrozen profiles may hold ranges, frozen profiles hold exact pins (owner, 2026-12-15); RoboEval monorepo ADR-0005's "exact pins" describes frozen profiles.
 - "Verdict" vs "self-verdict": a **Verdict** is the harness's typed contract failure and ends an episode; a **self-verdict** is the policy's claim and changes nothing. A bad self-verdict is a status, never a Verdict.
 - Self-verdict and episode report decisions (ADR-0004): both methods apply to both Policy APIs with no version change; `verdict()` is polled by the evaluator's rule (stop at the first non-`None` return or the first raise, and that first value decides `ok` or `malformed`), replacing the issue's "called after every predict"; reasons lose Unicode categories Cc, Cs, Zl and Zp before the 512-character cut; a report is a JSON object, at most 1 048 576 bytes inclusive of `json.dumps(report, allow_nan=False)` as UTF-8, and `None` means absent; a verdict in the step that ends the episode is kept; the report is requested after any episode verdict, including a failed `reset()`; the checks are public in `roboeval_policy_sdk.contract.self_verdict`.
+- Fixture strictness (owner, 2026-12-15): extra fixture members and meta keys are ignored; a member's leading axis must equal its episode's `n_steps` (else `unreadable fixture`); there is no size cap, sizes are documented in `docs/fixture-format.md`.
 
 ## Recorded decisions
 

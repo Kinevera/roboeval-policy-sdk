@@ -52,7 +52,17 @@ def test_openarm_code_v1_entry():
     assert api.validate_observation is openarm_code_v1.validate_observation
     assert api.validate_action is openarm_code_v1.validate_action
     assert api.camera_keys == openarm_code_v1.CAMERA_KEYS
-    assert api.synthetic_fixture is None
+    fx = api.synthetic_fixture(n_episodes=1, n_steps=2)
+    assert isinstance(fx, Fixture)
+    assert fx.policy_api == "openarm-code-v1"
+    ref = make_synthetic_fixture(1, 2, policy_api="openarm-code-v1")
+    for got, want in zip(fx.episodes[0].steps, ref.episodes[0].steps, strict=True):
+        assert np.array_equal(got.state, want.state)
+        for cam in openarm_code_v1.CAMERA_KEYS:
+            assert np.array_equal(got.images[cam], want.images[cam])
+            assert np.array_equal(got.depth[cam], want.depth[cam])
+            assert np.array_equal(got.intrinsics[cam], want.intrinsics[cam])
+            assert np.array_equal(got.camera_to_base[cam], want.camera_to_base[cam])
 
 
 def test_policy_api_is_frozen():
