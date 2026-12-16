@@ -133,5 +133,34 @@ def test_validator_shows_the_registry_import_error_not_an_unbound_name(tmp_path,
     monkeypatch.setitem(sys.modules, "roboeval_policy_sdk.profiles.registry", None)
     with pytest.raises(ImportError) as info:
         validate_bundle(make_bundle(tmp_path), check_entrypoint_import=False)
-    assert not isinstance(info.value, UnboundLocalError)
     assert "roboeval_policy_sdk.profiles.registry" in str(info.value)
+
+
+def test_validator_shows_a_key_error_of_the_registry_import_not_an_unbound_name(tmp_path, monkeypatch):
+    import importlib.abc
+    import importlib.util
+    import sys
+
+    from roboeval_policy_sdk.submission.validator import validate_bundle
+    from tests.test_validator import make_bundle
+
+    name = "roboeval_policy_sdk.profiles.registry"
+
+    class _Loader(importlib.abc.Loader):
+        def create_module(self, spec):
+            return None
+
+        def exec_module(self, module):
+            raise KeyError("display_name")  # what a profile file without a key does at import
+
+    class _Finder(importlib.abc.MetaPathFinder):
+        def find_spec(self, fullname, path, target=None):
+            if fullname == name:
+                return importlib.util.spec_from_loader(fullname, _Loader())
+            return None
+
+    monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setattr(sys, "meta_path", [_Finder(), *sys.meta_path])
+    with pytest.raises(KeyError) as info:
+        validate_bundle(make_bundle(tmp_path), check_entrypoint_import=False)
+    assert info.value.args == ("display_name",)

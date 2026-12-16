@@ -72,4 +72,4 @@ def test_readme_states_the_supported_policy_apis_and_points_to_the_decision():
 def test_readme_installs_from_the_release_tag():
     readme = _read("README.md")
     assert "git+https://github.com/Kinevera/roboeval-policy-sdk@v0.2.0" in readme
-    assert not re.search(r"^\s*pip install roboeval-policy-sdk\s*$", readme, re.MULTILINE)
+    assert not re.search(r"pip install\s+(-\S+\s+)*roboeval-policy-sdk(?!\s*@)", readme)

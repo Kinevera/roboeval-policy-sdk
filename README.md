@@ -18,7 +18,7 @@ later.
 - `openarm-code-v1`: each observation is a `CodeObservation`: the same three
   fields plus, per camera, `depth` (float32 metres), `intrinsics` (the pinhole
   matrix K) and `camera_to_base` (the camera pose in the robot base frame).
-  Actions are unchanged. The field definitions, rules and verdicts are in
+  Actions are unchanged. Frozen from 0.2.0. The field definitions, rules and verdicts are in
   [docs/openarm-code-v1.md](docs/openarm-code-v1.md).
 
 Fixtures for both APIs share one format, described in
@@ -27,7 +27,7 @@ fixture of the other Policy API (exit 2).
 
 The bundle directory is on `sys.path` only while the entry module executes;
 modules it imports then (and submodules of packages it imported) still resolve
-later. Threads are allowed. The contract test times only `predict`; compute a
+later. Threads are allowed. The contract test times `predict` (and an optional `verdict()`, see below); compute a
 policy does in background threads is not timed per call, and an evaluator may
 account a policy's total CPU time per episode.
 
