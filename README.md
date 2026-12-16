@@ -81,19 +81,31 @@ Exit codes are uniform: `0` success (`PASS` for `test`), `1` validation issues
 or a contract-test `FAIL`, `2` a tool error — including `--image` until the
 images ship.
 
-A `SystemExit` raised by your code (at import, in the factory, `reset()`, `predict()`,
-`verdict()`, `episode_report()` or `close()`) never sets the exit code: it is `policy_error`
-(`bad_entrypoint` at import) and the run is a `FAIL` (exit 1), whatever code or text it carried.
-Ctrl-C (`KeyboardInterrupt`) still stops the tool. A script should require the `PASS` line as well
-as exit `0`: a process exit that Python cannot intercept (`os._exit`, a signal, `sys.exit` in a
-thread) is not seen by the tool.
+A `SystemExit` raised by your code where the tool runs it (at import, including a module-level
+`__getattr__` during the entrypoint look-up; in the factory, `reset()`, `predict()` or
+`predict_chunk()`; while the returned action is converted and validated; in `verdict()`,
+`episode_report()` or `close()`, including looking up an attribute of that name) does not set the
+exit code: it is `policy_error` (`bad_entrypoint` at import) and `roboeval-sdk test` prints `FAIL`
+and exits 1, whatever code or text the exit carried. `validate` and `package` report an import-time
+exit as `bad_entrypoint`. Ctrl-C (`KeyboardInterrupt`) and every other `BaseException` still stop
+the tool.
+
+Limits. The tool cannot see: a process exit Python cannot intercept (`os._exit`, a signal); a
+`sys.exit` in another thread, in `__del__` or in an `atexit` handler (these are ignored by Python,
+or `os._exit` in them ends the process outright); an exit raised again while the tool is formatting
+the first one (a `SystemExit` whose `__repr__` or `__notes__` itself exits); and a Python caller of
+`run_contract_test` that hands it a policy without going through the loader (the check that the
+object has `reset()` and `predict()` then runs outside the guard). A script should therefore require
+the `PASS` line as well as exit `0`.
 
 ## Optional self-verdict and episode report
 
 A policy may also define two optional methods. Both are **claims** the policy makes about
-itself: the evaluator never uses them for success, and `PASS`/`FAIL` never depends on what they return; a `SystemExit` from either is
-recorded as status `error` and ends the episode with `policy_error`
-(their time counts like any other time the policy spends in a step). A
+itself: the evaluator never uses them for success, and `PASS`/`FAIL` never depends on what they return,
+with one exception: a `SystemExit`. From `verdict()` it is recorded as status `error` and ends the
+episode with `policy_error`; from `episode_report()` it is status `error`, and `policy_error` only
+if the episode had no verdict yet (an earlier one, such as `wrong_shape`, is kept). The time
+`verdict()` takes counts like any other time the policy spends in a step. A
 missing method is fine; the optional `Policy` base class has no-op versions that return `None`.
 
 - `verdict()` returns `None` until the policy has decided, then

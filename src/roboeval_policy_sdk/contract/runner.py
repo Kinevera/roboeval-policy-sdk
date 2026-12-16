@@ -4,7 +4,7 @@ Mirrors the trusted evaluator's enforcement (same validators, same budget
 semantics) so local results predict scored-run behavior.
 
 Error attribution is two-tier and deliberate. Participant code — the factory,
-`reset`, `predict`, `close`, and the optional `verdict()` and `episode_report()` — is wrapped
+`reset`, `predict` (and the action it returns, while it is validated), `close`, and the optional `verdict()` and `episode_report()` — is wrapped
 so any exception becomes a typed verdict on the report (for `verdict()` and `episode_report()`,
 a status first). A `SystemExit` raised there is treated as an exception, not as a request to
 leave this tool: it is `policy_error` where it happened (for `close`, on `close_verdict`), and
@@ -99,16 +99,18 @@ def run_contract_test(policy_factory: Callable[[], object], fixture: Fixture,
         # Teardown belongs on every exit path: load timeout, bad entrypoint, a fixture
         # fault propagating out, or a clean run.
         if policy is not None:
-            close = getattr(policy, "close", None)
-            if callable(close):
-                # An Exception from close() stays ignored; a SystemExit fails the run. Nothing
-                # here returns, so a fixture fault propagating through this finally still does.
-                try:
+            # An Exception from close() stays ignored; a SystemExit fails the run. The look-up
+            # of `close` is participant code too (a property, __getattr__), so it sits inside
+            # the same guard. Nothing here returns, so a fixture fault propagating through this
+            # finally still does.
+            try:
+                close = getattr(policy, "close", None)
+                if callable(close):
                     with contextlib.suppress(Exception):
                         close()
-                except SystemExit:
-                    report.close_verdict = Verdict.POLICY_ERROR
-                    report.close_error = traceback.format_exc(limit=-8)
+            except SystemExit:
+                report.close_verdict = Verdict.POLICY_ERROR
+                report.close_error = traceback.format_exc(limit=-8)
         report.peak_rss_mb = _peak_rss_mb()
 
 
@@ -173,6 +175,13 @@ def _run_episode(policy, index: int, ep: EpisodeFixture, budgets: Budgets,
             api.validate_action(action)
         except ContractViolation as exc:
             verdict, error = exc.verdict, str(exc)
+            break
+        except SystemExit:
+            # The returned action is participant code while it is converted (__array__, __len__,
+            # __getitem__): the same object from predict_chunk is caught inside predict. The
+            # validators themselves never exit, so no fixture fault is blamed on the policy.
+            # Only SystemExit: what an Exception from a validator does is unchanged.
+            verdict, error = Verdict.POLICY_ERROR, traceback.format_exc(limit=-8)
             break
         steps_done += 1
 

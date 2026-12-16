@@ -2,7 +2,7 @@
 
 Status: Accepted (2026-12-15)
 
-Amended (2026-12-15, issue #15): a `SystemExit` raised by `verdict()` or `episode_report()` is
+Amended (2026-12-16, issue #15): a `SystemExit` raised by `verdict()` or `episode_report()` is
 `error` and also ends the episode with `policy_error`; see the bullets below.
 
 ## Context
@@ -80,10 +80,19 @@ status, never a `Verdict`.
 - `PASS`/`FAIL` is the same with and without the methods for cheap methods, whatever they return
   or raise. The intended exceptions are a slow `verdict()`, which counts toward the `predict`
   deadline, and a `SystemExit` from either method, which fails the run as `policy_error`. A
-  `SystemExit` is treated like an `Exception` wherever policy code runs (import: `bad_entrypoint`;
-  factory, `reset()`, `predict()`: `policy_error`), and from `close()` it sets the report's
-  `close_verdict` and `close_error` (an `Exception` from `close()` is still ignored).
-  `KeyboardInterrupt` and every other `BaseException` still propagate. This repository cannot
+  `SystemExit` is treated like an `Exception` at the places where the tool runs policy code and
+  guards it: import and the entrypoint look-up (`bad_entrypoint`); the factory, `reset()`,
+  `predict()` / `predict_chunk()` and the conversion and validation of the returned action
+  (`policy_error`, the same for plain and chunked policies); and from `close()`, including the
+  look-up of the attribute, it sets the report's `close_verdict` and `close_error` (an `Exception`
+  from `close()` is still ignored). `KeyboardInterrupt` and every other `BaseException` still
+  propagate.
+  Limits, stated so that nobody reads more into this than the code keeps: an exit raised again
+  while the tool formats the first one (a `SystemExit` whose `__repr__` or `__notes__` exits) is
+  not caught; a Python caller of `run_contract_test` that skips the loader runs the shape check of
+  the policy object (`reset`, `predict`, `__class__` look-ups) outside the guard; and a
+  `sys.exit` in `__del__`, in a thread or in an `atexit` handler, and `os._exit`, are invisible to
+  the tool. A script should require the `PASS` line, not only exit `0`. This repository cannot
   show what the evaluator itself does with a `SystemExit`; this behaviour is a decision of the
   local contract test and must be confirmed against the evaluator.
 - `verdict()` and `episode_report()` run in process with no time limit and no JSON depth limit
