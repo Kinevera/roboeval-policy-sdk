@@ -49,3 +49,16 @@ Add a second Policy API, `openarm-code-v1`, next to the frozen one.
 - `roboeval-sdk test` runs an `openarm-code-v1` bundle: the Policy API has a synthetic fixture, and
   the `.npz` fixture format carries depth and calibration for it (see `docs/fixture-format.md`).
   `run_contract_test` with `CodeObservation` steps remains available from Python.
+
+## Accepted as frozen behaviour
+
+The validator of `openarm-code-v1` is frozen from 0.2.0, so three loose points of it are
+frozen too. They are accepted as they are, not left open, and a change to any of them needs a
+new Policy API version:
+
+- A `camera_to_base` whose translation column has any finite size passes. Only the rotation
+  block, the last row and finiteness are checked; the size of the translation is not.
+- A depth of `-0.0` passes as a valid value (it equals `0.0`, which marks no return), while a
+  strictly negative depth is refused.
+- A `str` subclass is accepted where a `str` is expected as the `language` or as a camera key
+  of a per-camera mapping.

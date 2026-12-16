@@ -33,10 +33,11 @@ account a policy's total CPU time per episode.
 
 ## The four commands
 
-Install the SDK and scaffold a submission bundle:
+The SDK is not on a package index: install it from a release tag. Then scaffold a
+submission bundle:
 
 ```bash
-pip install roboeval-policy-sdk
+pip install "roboeval-policy-sdk @ git+https://github.com/Kinevera/roboeval-policy-sdk@v0.2.0"
 roboeval-sdk init my-submission
 cd my-submission
 ```
@@ -150,5 +151,10 @@ A 0.1.0 policy that already has an unrelated attribute named `verdict` or `episo
 called by the contract test; the call is recorded as a status and never decides `PASS`/`FAIL` by its
 return value, but a slow `verdict` is timed with `predict` and counts like any other time the policy
 spends in the step (it can end the episode with a deadline failure).
+
+Release 0.2.0 supports the Policy APIs `openarm-v1` and `openarm-code-v1`;
+[CHANGELOG.md](CHANGELOG.md) lists the changes. The decision to publish `openarm-code-v1`
+(2026-11-27) is recorded in [ADR-0003](docs/adr/0003-policy-api-openarm-code-v1.md) and in
+[CONTEXT.md](CONTEXT.md).
 
 Licensed under Apache-2.0.
