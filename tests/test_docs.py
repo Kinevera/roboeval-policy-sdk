@@ -40,3 +40,21 @@ def test_new_docs_have_no_absolute_paths():
     for path in files:
         for line in path.read_text(encoding="utf-8").splitlines():
             assert not ABSOLUTE_PATH.search(line), (path.name, line)
+
+
+FIXTURE_DOC = ROOT / "docs" / "fixture-format.md"
+
+
+def test_fixture_doc_states_the_format():
+    text = FIXTURE_DOC.read_text(encoding="utf-8")
+    tokens = ["meta", "policy_api", "episodes", "seed", "language", "n_steps",
+              "ep{i}_{c}", "ep{i}_state", "ep{i}_{c}_depth", "ep{i}_{c}_K", "ep{i}_{c}_T",
+              "uint8", "float32", "float64", "front", "high_opposite", "wrist_left",
+              "wrist_right", "6 452 064", "pickle", "ignored"]
+    for token in tokens:
+        assert token in text, token
+
+
+def test_fixture_doc_has_no_absolute_paths():
+    for line in FIXTURE_DOC.read_text(encoding="utf-8").splitlines():
+        assert not ABSOLUTE_PATH.search(line), line
